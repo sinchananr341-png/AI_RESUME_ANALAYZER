@@ -1,0 +1,8 @@
+{
+  "name": "CareerAI",
+  "description": "AI Resume Analyzer and Career Matcher — Your Resume. Your Skills. Your Future.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
