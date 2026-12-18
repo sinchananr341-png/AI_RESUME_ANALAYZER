@@ -1,0 +1,43 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h1 class="h4 fw-bold mb-0">Resume Analysis</h1>
+  {% if resume %}
+    <a href="{% url 'download_pdf_report' resume.id %}" class="btn btn-dark btn-sm">Download PDF Report</a>
+  {% endif %}
+</div>
+{% if resume and analysis %}
+<div class="row g-4">
+  <div class="col-md-5">
+    <div class="card p-4">
+      <div class="small text-muted">Quality Score (Structural Completeness, not hiring odds)</div>
+      <div class="display-5 fw-bold text-primary">{{ analysis.quality_score }}/100</div>
+      <hr />
+      <p class="mb-1"><strong>Name:</strong> {{ resume.candidate_name|default:"Not provided" }}</p>
+      <p class="mb-1"><strong>Email:</strong> {{ resume.email|default:"Not provided" }}</p>
+      <p class="mb-1"><strong>Phone:</strong> {{ resume.phone|default:"Not provided" }}</p>
+      <p class="mb-1"><strong>Technical Skills:</strong> {{ tech_skills|join:", "|default:"None" }}</p>
+      <p class="mb-0"><strong>Soft Skills:</strong> {{ soft_skills|join:", "|default:"Not provided" }}</p>
+    </div>
+  </div>
+  <div class="col-md-7">
+    <div class="card p-4">
+      <h2 class="h6 fw-bold mb-3">Section Breakdown</h2>
+      <canvas id="scoreChart" height="170"></canvas>
+    </div>
+  </div>
+</div>
+<script>
+new Chart(document.getElementById("scoreChart"), {
+  type: "bar",
+  data: {
+    labels: ["Completeness", "Technical", "Soft Skills", "Projects", "Experience"],
+    datasets: [{ label: "Score %", data: [{{ analysis.completeness_score }}, {{ analysis.technical_score }}, {{ analysis.soft_skill_score }}, {{ analysis.project_score }}, {{ analysis.experience_score }}], backgroundColor: "#1e3a8a" }]
+  },
+  options: { scales: { y: { beginAtZero: true, max: 100 } } }
+});
+</script>
+{% else %}
+<div class="card p-4 text-muted">Upload a resume first to view analysis results.</div>
+{% endif %}
+{% endblock %}

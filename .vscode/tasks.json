@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Install Node Dependencies",
+      "type": "shell",
+      "command": "npm install",
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "Start CareerAI Live App (Port 3000)",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true
+    },
+    {
+      "label": "Django: Migrate & Seed Job Roles",
+      "type": "shell",
+      "command": "python manage.py makemigrations analyzer && python manage.py migrate && python seed_jobs.py",
+      "options": { "cwd": "${workspaceFolder}/django_reference" }
+    },
+    {
+      "label": "Django: Train Decision Tree & Keras ANN",
+      "type": "shell",
+      "command": "python train_models.py",
+      "options": { "cwd": "${workspaceFolder}/django_reference" }
+    }
+  ]
+}

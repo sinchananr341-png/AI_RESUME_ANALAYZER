@@ -1,0 +1,29 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center pb-3 mb-4 border-bottom">
+  <div>
+    <h1 class="h4 fw-bold mb-0">Welcome, {{ user.first_name|default:user.username }}</h1>
+    <div class="small text-muted">Resume diagnostics and TF-IDF job role matching overview</div>
+  </div>
+  <a href="{% url 'upload_resume' %}" class="btn btn-dark btn-sm">Upload PDF Resume</a>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card p-3"><div class="small text-muted">Resumes Analyzed</div><div class="fs-3 fw-bold">{{ resumes_count }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="small text-muted">Latest Quality Score</div><div class="fs-3 fw-bold">{{ latest_analysis.quality_score|default:"--" }}/100</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="small text-muted">Matching Job Roles</div><div class="fs-3 fw-bold text-primary">{{ matching_count }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="small text-muted">ANN Career Prediction</div><div class="fw-bold mt-2">{{ latest_pred.predicted_role|default:"Pending" }}</div></div></div>
+</div>
+<div class="card p-4">
+  <h2 class="h6 fw-bold mb-3">Top Job Role Matches (TF-IDF Cosine Similarity)</h2>
+  <table class="table table-sm mb-0">
+    <thead><tr><th>Role</th><th class="text-end">Similarity</th></tr></thead>
+    <tbody>
+      {% for m in top_matches %}
+        <tr><td>{{ m.job.title }}</td><td class="text-end fw-semibold">{{ m.score }}%</td></tr>
+      {% empty %}
+        <tr><td colspan="2" class="text-muted">Upload a PDF resume to view matches.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

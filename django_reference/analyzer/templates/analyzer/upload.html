@@ -1,0 +1,36 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<h1 class="h4 fw-bold mb-3">Upload PDF Resume (Max 5 MB)</h1>
+<div class="card p-4 mb-4">
+  <form method="post" enctype="multipart/form-data" class="d-flex gap-3 align-items-center">
+    {% csrf_token %}
+    <input type="file" name="resume_file" accept=".pdf,application/pdf" class="form-control" required />
+    <button class="btn btn-dark text-nowrap">Upload &amp; Analyze</button>
+  </form>
+</div>
+<div class="card p-4">
+  <h2 class="h6 fw-bold mb-3">Uploaded Resumes</h2>
+  <table class="table table-sm align-middle mb-0">
+    <thead><tr><th>Filename</th><th>Words</th><th>Uploaded</th><th class="text-end">Actions</th></tr></thead>
+    <tbody>
+      {% for r in resumes %}
+      <tr>
+        <td>{{ r.filename }}</td>
+        <td>{{ r.word_count }}</td>
+        <td>{{ r.uploaded_at|date:"M d, Y" }}</td>
+        <td class="text-end">
+          <a href="{% url 'resume_analysis' r.id %}" class="btn btn-outline-primary btn-sm">Analyze</a>
+          <a href="{% url 'download_pdf_report' r.id %}" class="btn btn-outline-dark btn-sm">PDF Report</a>
+          <form method="post" action="{% url 'delete_resume' r.id %}" class="d-inline">
+            {% csrf_token %}
+            <button class="btn btn-outline-danger btn-sm">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4" class="text-muted">No resumes uploaded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

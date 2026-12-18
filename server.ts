@@ -33,13 +33,27 @@ import {
 } from './server/mlEngine.ts';
 import { buildPdfReportBuffer } from './server/pdfReport.ts';
 import { ensureDemoData } from './server/seedDemo.ts';
+import {
+  extractSkillsFromJobDescriptionText,
+  generateMockInterviewQuestions,
+  evaluateMockInterviewAnswer,
+  type MockInterviewQuestion,
+  type MockInterviewAnswerEvaluation,
+} from './server/mockInterview.ts';
 
 const PORT = 3000;
 const MAX_PDF_BYTES = 5 * 1024 * 1024; // 5 MB
 
-// Helper to map job rows
-function loadAllJobRoles(): Array<JobRoleRecord & { created_by_user_id: number | null; is_system_role: number; created_at: string }> {
-  const rows = db.prepare('SELECT * FROM job_descriptions ORDER BY is_system_role ASC, id ASC').all() as Array<{
+// Helper to map job rows visible to the current user (system roles + recruiter roles + user's own uploaded JDs)
+function loadAllJobRoles(viewerUserId?: number): Array<JobRoleRecord & { created_by_user_id: number | null; is_system_role: number; created_at: string }> {
+  const rows = db.prepare(`
+    SELECT jd.* FROM job_descriptions jd
+    LEFT JOIN users u ON u.id = jd.created_by_user_id
+    WHERE jd.is_system_role = 1
+       OR u.role = 'recruiter'
+       OR (? IS NOT NULL AND jd.created_by_user_id = ?)
+    ORDER BY jd.is_system_role ASC, jd.id DESC
+  `).all(viewerUserId ?? null, viewerUserId ?? null) as Array<{
     id: number;
     created_by_user_id: number | null;
     title: string;
@@ -448,7 +462,7 @@ async function startServer() {
     const fullResumes = resumes.map((r) => getFullResumeRecord(r.id)).filter(Boolean);
     const latestResume = fullResumes[0] ?? null;
 
-    const jobs = loadAllJobRoles();
+    const jobs = loadAllJobRoles(user.id);
     let matchingRolesCount = 0;
     let topMatches: ReturnType<typeof compareResumeWithJobs> = [];
 
@@ -611,8 +625,94 @@ async function startServer() {
   });
 
   // --- JOB DESCRIPTIONS & MATCHING ---
-  app.get('/api/jobs', requireAuth, (_req, res) => {
-    res.json({ jobs: loadAllJobRoles() });
+  app.get('/api/jobs', requireAuth, (req: AuthenticatedRequest, res) => {
+    res.json({ jobs: loadAllJobRoles(req.user!.id) });
+  });
+
+  // Upload or paste a custom Job Description (available to both Candidates and Recruiters)
+  app.post('/api/jobs/upload', requireAuth, (req: AuthenticatedRequest, res) => {
+    upload.single('jdFile')(req, res, async (uploadErr: unknown) => {
+      if (uploadErr) {
+        if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
+          res.status(400).json({ error: 'Job description file exceeds the 5 MB limit.' });
+          return;
+        }
+        res.status(400).json({ error: 'Job description file upload failed.' });
+        return;
+      }
+
+      try {
+        const body = req.body ?? {};
+        let descriptionText = typeof body.description === 'string' ? body.description.trim() : '';
+        let inferredTitle = typeof body.title === 'string' ? body.title.trim() : '';
+
+        if (req.file) {
+          const ext = path.extname(req.file.originalname).toLowerCase();
+          if (req.file.size === 0) {
+            res.status(400).json({ error: 'Uploaded job description file is empty.' });
+            return;
+          }
+          if (ext === '.pdf' || req.file.mimetype === 'application/pdf') {
+            descriptionText = await extractTextFromPdfBuffer(req.file.buffer);
+          } else if (ext === '.txt' || req.file.mimetype.startsWith('text/')) {
+            descriptionText = req.file.buffer.toString('utf8').trim();
+          } else {
+            res.status(400).json({ error: 'Job description file must be a PDF (.pdf) or plain text (.txt) file.' });
+            return;
+          }
+
+          if (!inferredTitle) {
+            inferredTitle = req.file.originalname.replace(/\.(pdf|txt)$/i, '').replace(/[_-]+/g, ' ').trim();
+          }
+        }
+
+        if (!descriptionText || descriptionText.length < 20) {
+          res.status(400).json({ error: 'Please paste job description text or upload a readable JD file (minimum 20 characters).' });
+          return;
+        }
+
+        const title = (inferredTitle || 'Custom Target Role').slice(0, 120);
+        const company = typeof body.company === 'string' && body.company.trim()
+          ? body.company.trim().slice(0, 120)
+          : 'Custom Uploaded JD';
+        const experienceLevel = typeof body.experience_level === 'string' && body.experience_level.trim()
+          ? body.experience_level.trim().slice(0, 40)
+          : '0–3 Years';
+
+        const autoExtracted = extractSkillsFromJobDescriptionText(descriptionText);
+        const manualTech = typeof body.required_technical_skills === 'string'
+          ? body.required_technical_skills.split(',').map((s: string) => s.trim()).filter(Boolean)
+          : Array.isArray(body.required_technical_skills)
+            ? body.required_technical_skills.map((s: unknown) => String(s).trim()).filter(Boolean)
+            : [];
+
+        const techList = Array.from(new Set([...manualTech, ...autoExtracted.technicalSkills]));
+        const softList = autoExtracted.softSkills;
+
+        const insertJob = db.prepare(`
+          INSERT INTO job_descriptions (
+            created_by_user_id, title, company, category, experience_level,
+            description, required_technical_skills_json, required_soft_skills_json, is_system_role
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+        `).run(
+          req.user!.id,
+          title,
+          company,
+          title.slice(0, 80),
+          experienceLevel,
+          descriptionText.slice(0, 6000),
+          JSON.stringify(techList.length > 0 ? techList : ['Problem Solving', 'Software Engineering']),
+          JSON.stringify(softList)
+        );
+
+        const createdId = Number(insertJob.lastInsertRowid);
+        const jobs = loadAllJobRoles(req.user!.id);
+        res.status(201).json({ job: jobs.find((j) => j.id === createdId), jobs });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to parse job description.';
+        res.status(400).json({ error: msg });
+      }
+    });
   });
 
   app.post('/api/jobs', requireAuth, requireRecruiter, (req: AuthenticatedRequest, res) => {
@@ -650,11 +750,11 @@ async function startServer() {
     );
 
     const createdId = Number(insertJob.lastInsertRowid);
-    const jobs = loadAllJobRoles();
+    const jobs = loadAllJobRoles(req.user!.id);
     res.status(201).json({ job: jobs.find((j) => j.id === createdId), jobs });
   });
 
-  app.delete('/api/jobs/:id', requireAuth, requireRecruiter, (req: AuthenticatedRequest, res) => {
+  app.delete('/api/jobs/:id', requireAuth, (req: AuthenticatedRequest, res) => {
     const jobId = Number(req.params.id);
     const job = db
       .prepare('SELECT id, is_system_role, created_by_user_id FROM job_descriptions WHERE id = ?')
@@ -665,11 +765,11 @@ async function startServer() {
       return;
     }
     if (job.is_system_role === 1 || job.created_by_user_id !== req.user!.id) {
-      res.status(403).json({ error: 'You can only remove custom job roles you created.' });
+      res.status(403).json({ error: 'You can only remove custom job descriptions you uploaded.' });
       return;
     }
     db.prepare('DELETE FROM job_descriptions WHERE id = ?').run(jobId);
-    res.json({ deleted: true, jobs: loadAllJobRoles() });
+    res.json({ deleted: true, jobs: loadAllJobRoles(req.user!.id) });
   });
 
   app.post('/api/match', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -686,7 +786,7 @@ async function startServer() {
       return;
     }
 
-    const jobs = loadAllJobRoles();
+    const jobs = loadAllJobRoles(req.user!.id);
     const comparisons = compareResumeWithJobs(
       resume.extracted_text,
       resume.technical_skills,
@@ -769,7 +869,7 @@ async function startServer() {
       return;
     }
 
-    const jobs = loadAllJobRoles();
+    const jobs = loadAllJobRoles(req.user!.id);
     const matchedJob = jobs.find((j) => j.title.toLowerCase() === targetRole.trim().toLowerCase()) ?? jobs[0];
 
     let existingTech: string[] = [];
@@ -891,7 +991,7 @@ async function startServer() {
         }
       }
 
-      const jobs = loadAllJobRoles();
+      const jobs = loadAllJobRoles(req.user!.id);
       const topMatches = compareResumeWithJobs(
         resume.extracted_text,
         resume.technical_skills,
@@ -962,12 +1062,237 @@ async function startServer() {
     }
   });
 
+  // --- AI MOCK INTERVIEW (Tailored to Uploaded Resume + Job Description) ---
+  app.get('/api/mock-interview', requireAuth, (req: AuthenticatedRequest, res) => {
+    const rows = db
+      .prepare('SELECT * FROM mock_interviews WHERE user_id = ? ORDER BY updated_at DESC, id DESC')
+      .all(req.user!.id) as Array<{
+      id: number;
+      resume_id: number;
+      job_id: number;
+      job_title: string;
+      focus_mode: string;
+      questions_json: string;
+      answers_json: string;
+      overall_score: number | null;
+      created_at: string;
+      updated_at: string;
+    }>;
+
+    res.json({
+      sessions: rows.map((r) => ({
+        id: r.id,
+        resume_id: r.resume_id,
+        job_id: r.job_id,
+        job_title: r.job_title,
+        focus_mode: r.focus_mode,
+        questions: JSON.parse(r.questions_json) as MockInterviewQuestion[],
+        answers: JSON.parse(r.answers_json) as MockInterviewAnswerEvaluation[],
+        overall_score: r.overall_score,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      })),
+    });
+  });
+
+  app.post('/api/mock-interview/start', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { resumeId, jobId, focusMode } = req.body ?? {};
+      const parsedResumeId = Number(resumeId);
+      const parsedJobId = Number(jobId);
+
+      if (!Number.isInteger(parsedResumeId) || !Number.isInteger(parsedJobId)) {
+        res.status(400).json({ error: 'Please select both an uploaded resume and a job description.' });
+        return;
+      }
+
+      const resume = getFullResumeRecord(parsedResumeId);
+      if (!resume || resume.user_id !== req.user!.id) {
+        res.status(404).json({ error: 'Resume not found.' });
+        return;
+      }
+
+      const jobs = loadAllJobRoles(req.user!.id);
+      const job = jobs.find((j) => j.id === parsedJobId);
+      if (!job) {
+        res.status(404).json({ error: 'Job description not found.' });
+        return;
+      }
+
+      const match = compareResumeWithJobs(
+        resume.extracted_text,
+        resume.technical_skills,
+        resume.soft_skills,
+        [job]
+      )[0];
+
+      const validFocus = focusMode === 'technical' || focusMode === 'behavioral' ? focusMode : 'mixed';
+      const questions = await generateMockInterviewQuestions({
+        resumeFilename: resume.filename,
+        candidateSkills: [...resume.technical_skills, ...resume.soft_skills],
+        candidateProjects: resume.projects,
+        candidateExperience: resume.experience,
+        jobTitle: job.title,
+        jobDescription: job.description,
+        requiredSkills: [...job.required_technical_skills, ...job.required_soft_skills],
+        missingSkills: match?.missingTechnicalSkills ?? [],
+        focusMode: validFocus,
+      });
+
+      const ins = db.prepare(`
+        INSERT INTO mock_interviews (user_id, resume_id, job_id, job_title, focus_mode, questions_json, answers_json)
+        VALUES (?, ?, ?, ?, ?, ?, '[]')
+      `).run(
+        req.user!.id,
+        resume.id,
+        job.id,
+        job.title,
+        validFocus,
+        JSON.stringify(questions)
+      );
+
+      const sessionId = Number(ins.lastInsertRowid);
+      const row = db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(sessionId) as {
+        id: number;
+        resume_id: number;
+        job_id: number;
+        job_title: string;
+        focus_mode: string;
+        questions_json: string;
+        answers_json: string;
+        overall_score: number | null;
+        created_at: string;
+        updated_at: string;
+      };
+
+      res.status(201).json({
+        session: {
+          id: row.id,
+          resume_id: row.resume_id,
+          job_id: row.job_id,
+          job_title: row.job_title,
+          focus_mode: row.focus_mode,
+          questions: JSON.parse(row.questions_json) as MockInterviewQuestion[],
+          answers: JSON.parse(row.answers_json) as MockInterviewAnswerEvaluation[],
+          overall_score: row.overall_score,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to start mock interview.';
+      const status = msg.includes('GEMINI_API_KEY') ? 503 : 500;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/mock-interview/:id/answer', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const sessionId = Number(req.params.id);
+      const { questionIndex, answerText } = req.body ?? {};
+      const qIdx = Number(questionIndex);
+
+      if (!Number.isInteger(sessionId) || !Number.isInteger(qIdx)) {
+        res.status(400).json({ error: 'Valid session and questionIndex are required.' });
+        return;
+      }
+      if (typeof answerText !== 'string' || answerText.trim().length < 5) {
+        res.status(400).json({ error: 'Please write an answer (at least 5 characters) before evaluating.' });
+        return;
+      }
+
+      const row = db
+        .prepare('SELECT * FROM mock_interviews WHERE id = ? AND user_id = ?')
+        .get(sessionId, req.user!.id) as
+        | {
+            id: number;
+            resume_id: number;
+            job_id: number;
+            job_title: string;
+            focus_mode: string;
+            questions_json: string;
+            answers_json: string;
+            overall_score: number | null;
+            created_at: string;
+            updated_at: string;
+          }
+        | undefined;
+
+      if (!row) {
+        res.status(404).json({ error: 'Mock interview session not found.' });
+        return;
+      }
+
+      const questions = JSON.parse(row.questions_json) as MockInterviewQuestion[];
+      const targetQuestion = questions.find((q) => q.index === qIdx);
+      if (!targetQuestion) {
+        res.status(400).json({ error: 'Question not found in this session.' });
+        return;
+      }
+
+      const resume = getFullResumeRecord(row.resume_id);
+      const job = loadAllJobRoles(req.user!.id).find((j) => j.id === row.job_id);
+
+      const evaluation = await evaluateMockInterviewAnswer({
+        jobTitle: row.job_title,
+        jobDescription: job?.description ?? row.job_title,
+        candidateSkills: resume ? [...resume.technical_skills, ...resume.soft_skills] : [],
+        question: targetQuestion,
+        answerText: answerText.trim(),
+      });
+
+      const existingAnswers = (JSON.parse(row.answers_json) as MockInterviewAnswerEvaluation[]).filter(
+        (a) => a.questionIndex !== qIdx
+      );
+      const newEntry: MockInterviewAnswerEvaluation = {
+        questionIndex: qIdx,
+        answerText: answerText.trim(),
+        ...evaluation,
+        evaluatedAt: new Date().toISOString(),
+      };
+      const updatedAnswers = [...existingAnswers, newEntry].sort((a, b) => a.questionIndex - b.questionIndex);
+      const overallScore =
+        updatedAnswers.length > 0
+          ? Number((updatedAnswers.reduce((s, a) => s + a.score, 0) / updatedAnswers.length).toFixed(1))
+          : null;
+
+      db.prepare(
+        `UPDATE mock_interviews SET answers_json = ?, overall_score = ?, updated_at = datetime('now') WHERE id = ?`
+      ).run(JSON.stringify(updatedAnswers), overallScore, row.id);
+
+      res.json({
+        session: {
+          id: row.id,
+          resume_id: row.resume_id,
+          job_id: row.job_id,
+          job_title: row.job_title,
+          focus_mode: row.focus_mode,
+          questions,
+          answers: updatedAnswers,
+          overall_score: overallScore,
+          created_at: row.created_at,
+          updated_at: new Date().toISOString(),
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to evaluate answer.';
+      const status = msg.includes('GEMINI_API_KEY') ? 503 : 500;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/mock-interview/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const id = Number(req.params.id);
+    db.prepare('DELETE FROM mock_interviews WHERE id = ? AND user_id = ?').run(id, req.user!.id);
+    res.json({ deleted: true });
+  });
+
   // --- RECRUITER MODULE (Strictly Opt-In Candidates Only) ---
   app.get('/api/recruiter/candidates', requireAuth, requireRecruiter, (req: AuthenticatedRequest, res) => {
     const jobIdParam = req.query.jobId ? Number(req.query.jobId) : null;
     const skillFilter = typeof req.query.skill === 'string' ? req.query.skill.trim().toLowerCase() : '';
 
-    const jobs = loadAllJobRoles();
+    const jobs = loadAllJobRoles(req.user!.id);
     const selectedJob = (jobIdParam ? jobs.find((j) => j.id === jobIdParam) : jobs[0]) ?? jobs[0];
 
     // Fetch ONLY candidates who explicitly set share_with_recruiters = 1

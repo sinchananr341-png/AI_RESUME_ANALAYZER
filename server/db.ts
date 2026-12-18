@@ -180,6 +180,23 @@ export function initDatabase(): void {
       FOREIGN KEY (resume_id) REFERENCES resumes(id) ON DELETE CASCADE,
       FOREIGN KEY (job_id) REFERENCES job_descriptions(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS mock_interviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      resume_id INTEGER NOT NULL,
+      job_id INTEGER NOT NULL,
+      job_title TEXT NOT NULL,
+      focus_mode TEXT NOT NULL DEFAULT 'mixed',
+      questions_json TEXT NOT NULL,
+      answers_json TEXT NOT NULL DEFAULT '[]',
+      overall_score REAL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (resume_id) REFERENCES resumes(id) ON DELETE CASCADE,
+      FOREIGN KEY (job_id) REFERENCES job_descriptions(id) ON DELETE CASCADE
+    );
   `);
 
   seedSystemJobRoles();

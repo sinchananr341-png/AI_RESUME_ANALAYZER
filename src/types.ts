@@ -225,3 +225,35 @@ export interface ShortlistedCandidateRow {
   job_title: string;
   company: string;
 }
+
+export interface MockInterviewQuestion {
+  index: number;
+  category: 'Technical' | 'Project' | 'Skill Gap' | 'Behavioral';
+  topic: string;
+  question: string;
+  interviewerGoal: string;
+}
+
+export interface MockInterviewAnswerEvaluation {
+  questionIndex: number;
+  answerText: string;
+  score: number;
+  strengths: string[];
+  improvements: string[];
+  sampleStrongAnswer: string;
+  evaluatedAt: string;
+}
+
+export interface MockInterviewSession {
+  id: number;
+  resume_id: number;
+  job_id: number;
+  job_title: string;
+  focus_mode: string;
+  questions: MockInterviewQuestion[];
+  answers: MockInterviewAnswerEvaluation[];
+  overall_score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+

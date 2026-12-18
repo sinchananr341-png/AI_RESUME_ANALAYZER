@@ -1,0 +1,23 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<h1 class="h4 fw-bold mb-3">Personalized Learning Roadmap — {{ target_role }}</h1>
+<form method="get" class="mb-4 d-flex gap-2">
+  <select name="role" class="form-select w-auto">
+    {% for j in jobs %}
+      <option value="{{ j.title }}" {% if j.title == target_role %}selected{% endif %}>{{ j.title }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-dark btn-sm">Build Roadmap</button>
+</form>
+<div class="row g-3">
+  {% for st in stages %}
+  <div class="col-md-6">
+    <div class="card p-4 h-100">
+      <div class="small text-primary fw-semibold">Stage {{ st.stage }}</div>
+      <h2 class="h6 fw-bold">{{ st.title }}</h2>
+      <ul class="mb-0">{% for item in st.items %}<li>{{ item }}</li>{% endfor %}</ul>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

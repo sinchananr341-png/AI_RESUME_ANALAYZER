@@ -1,0 +1,22 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<h1 class="h4 fw-bold mb-3">Skill Gap Analysis</h1>
+<form method="get" class="mb-3 d-flex gap-2">
+  <select name="job_id" class="form-select w-auto">
+    {% for j in jobs %}
+      <option value="{{ j.id }}" {% if selected_job and j.id == selected_job.id %}selected{% endif %}>{{ j.title }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-dark btn-sm">Analyze Gap</button>
+</form>
+{% if gap %}
+<div class="card p-4">
+  <div class="fw-bold mb-3">Skill Coverage for {{ selected_job.title }}: {{ gap.coverage }}%</div>
+  <div class="row">
+    <div class="col-md-4"><strong class="text-success">Possessed:</strong><br />{{ gap.matched|join:", "|default:"None" }}</div>
+    <div class="col-md-4"><strong class="text-danger">Missing Technical:</strong><br />{{ gap.missing_tech|join:", "|default:"None" }}</div>
+    <div class="col-md-4"><strong class="text-warning">Missing Soft:</strong><br />{{ gap.missing_soft|join:", "|default:"None" }}</div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

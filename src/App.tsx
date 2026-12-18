@@ -14,6 +14,7 @@ import {
   X,
   Users,
   CheckSquare,
+  MessageSquare,
 } from 'lucide-react';
 import { apiRequest, downloadPdfReport } from './api';
 import { AuthView } from './components/AuthView';
@@ -23,6 +24,7 @@ import {
   ResumeAnalysisView,
   JobMatchingView,
 } from './components/CandidateModules';
+import { MockInterviewView } from './components/MockInterviewView';
 import {
   CareerRecommendationsView,
   SkillGapView,
@@ -37,6 +39,7 @@ import type {
   JobDescription,
   JobMatchComparison,
   LearningRoadmapRecord,
+  MockInterviewSession,
   ModelEvaluationMetrics,
   RecruiterProfile,
   ResumeRecord,
@@ -63,6 +66,7 @@ export default function App() {
   const [allComparisons, setAllComparisons] = useState<JobMatchComparison[]>([]);
   const [evaluation, setEvaluation] = useState<ModelEvaluationMetrics | null>(null);
   const [roadmaps, setRoadmaps] = useState<LearningRoadmapRecord[]>([]);
+  const [mockSessions, setMockSessions] = useState<MockInterviewSession[]>([]);
 
   // Recruiter state
   const [recruiterJobId, setRecruiterJobId] = useState<number>(1);
@@ -126,16 +130,18 @@ export default function App() {
           setSharedCandidates(candRes.candidates);
           setShortlist(slRes.shortlist);
         } else {
-          const [dashRes, resumesRes, metricsRes, roadmapRes] = await Promise.all([
+          const [dashRes, resumesRes, metricsRes, roadmapRes, mockRes] = await Promise.all([
             apiRequest<DashboardResponse>('/api/dashboard', authToken),
             apiRequest<{ resumes: ResumeRecord[] }>('/api/resumes', authToken),
             apiRequest<{ evaluation: ModelEvaluationMetrics }>('/api/career/model-metrics', authToken),
             apiRequest<{ roadmaps: LearningRoadmapRecord[] }>('/api/roadmap', authToken),
+            apiRequest<{ sessions: MockInterviewSession[] }>('/api/mock-interview', authToken),
           ]);
           setDashboard(dashRes);
           setResumes(resumesRes.resumes);
           setEvaluation(metricsRes.evaluation);
           setRoadmaps(roadmapRes.roadmaps);
+          setMockSessions(mockRes.sessions);
 
           const latest = resumesRes.resumes[0];
           if (latest) {
@@ -190,6 +196,7 @@ export default function App() {
     setSelectedMatch(null);
     setAllComparisons([]);
     setRoadmaps([]);
+    setMockSessions([]);
     setSharedCandidates([]);
     setShortlist([]);
     setToastError(null);
@@ -318,6 +325,76 @@ export default function App() {
     }
   }
 
+  async function handleUploadJobDescription(formData: FormData): Promise<JobDescription | null> {
+    if (!token) return null;
+    const res = await apiRequest<{ job: JobDescription; jobs: JobDescription[] }>('/api/jobs/upload', token, {
+      method: 'POST',
+      body: formData,
+    });
+    setJobs(res.jobs);
+    if (res.job) setSelectedJobId(res.job.id);
+    return res.job ?? null;
+  }
+
+  async function handleDeleteCustomJob(jobId: number) {
+    if (!token) return;
+    try {
+      const res = await apiRequest<{ jobs: JobDescription[] }>(`/api/jobs/${jobId}`, token, {
+        method: 'DELETE',
+      });
+      setJobs(res.jobs);
+      const nextJobId = res.jobs[0]?.id ?? null;
+      setSelectedJobId(nextJobId);
+      if (selectedResume && nextJobId) {
+        await runJobMatch(token, selectedResume.id, nextJobId);
+      }
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Unable to delete custom job description.');
+    }
+  }
+
+  async function handleStartMockSession(
+    resumeId: number,
+    jobId: number,
+    focusMode: string
+  ): Promise<MockInterviewSession | null> {
+    if (!token) return null;
+    const res = await apiRequest<{ session: MockInterviewSession }>('/api/mock-interview/start', token, {
+      method: 'POST',
+      body: JSON.stringify({ resumeId, jobId, focusMode }),
+    });
+    setMockSessions((prev) => [res.session, ...prev]);
+    return res.session;
+  }
+
+  async function handleSubmitMockAnswer(
+    sessionId: number,
+    questionIndex: number,
+    answerText: string
+  ): Promise<MockInterviewSession | null> {
+    if (!token) return null;
+    const res = await apiRequest<{ session: MockInterviewSession }>(
+      `/api/mock-interview/${sessionId}/answer`,
+      token,
+      {
+        method: 'POST',
+        body: JSON.stringify({ questionIndex, answerText }),
+      }
+    );
+    setMockSessions((prev) => prev.map((s) => (s.id === sessionId ? res.session : s)));
+    return res.session;
+  }
+
+  async function handleDeleteMockSession(sessionId: number) {
+    if (!token) return;
+    try {
+      await apiRequest(`/api/mock-interview/${sessionId}`, token, { method: 'DELETE' });
+      setMockSessions((prev) => prev.filter((s) => s.id !== sessionId));
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Unable to delete interview session.');
+    }
+  }
+
   // Recruiter handlers
   async function handleCreateJob(payload: {
     title: string;
@@ -385,6 +462,7 @@ export default function App() {
     { id: 'upload', label: 'Upload Resume', icon: Upload },
     { id: 'analysis', label: 'Resume Analysis', icon: FileSearch },
     { id: 'matching', label: 'Job Matching', icon: Briefcase },
+    { id: 'interview', label: 'Mock Interview', icon: MessageSquare },
     { id: 'career', label: 'Career Recommendations', icon: Compass },
     { id: 'skillgap', label: 'Skill Gap Analysis', icon: GitCompare },
     { id: 'roadmap', label: 'Learning Roadmap', icon: GraduationCap },
@@ -627,6 +705,7 @@ export default function App() {
               )}
               {activeTab === 'matching' && (
                 <JobMatchingView
+                  currentUserId={user.id}
                   resumes={resumes}
                   selectedResume={selectedResume}
                   onSelectResume={(id) => setSelectedResumeId(id)}
@@ -635,9 +714,29 @@ export default function App() {
                   onRunMatch={(resumeId, jobId) =>
                     token ? runJobMatch(token, resumeId, jobId) : Promise.resolve()
                   }
+                  onUploadJobDescription={handleUploadJobDescription}
+                  onDeleteCustomJob={handleDeleteCustomJob}
+                  onStartMockInterview={(resumeId, jobId) => {
+                    setSelectedResumeId(resumeId);
+                    setSelectedJobId(jobId);
+                    setActiveTab('interview');
+                  }}
                   selectedMatch={selectedMatch}
                   allComparisons={allComparisons}
                   loading={matchLoading}
+                  onNavigate={setActiveTab}
+                />
+              )}
+              {activeTab === 'interview' && (
+                <MockInterviewView
+                  resumes={resumes}
+                  selectedResume={selectedResume}
+                  jobs={jobs}
+                  selectedJobId={selectedJobId}
+                  sessions={mockSessions}
+                  onStartSession={handleStartMockSession}
+                  onSubmitAnswer={handleSubmitMockAnswer}
+                  onDeleteSession={handleDeleteMockSession}
                   onNavigate={setActiveTab}
                 />
               )}

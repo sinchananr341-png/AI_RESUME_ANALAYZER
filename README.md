@@ -70,19 +70,28 @@ npm run build
 
 ---
 
-## Running the Python / Django Reference Locally (For Local Viva)
+## Running the Python / Django Reference Locally in VS Code (MCA Viva)
 
 ```bash
 cd django_reference
 python3 -m venv venv
+# Windows: venv\Scripts\activate
 source venv/bin/activate
 pip install -r requirements.txt
 
-# Apply Django migrations & train Scikit-learn + Keras models
-python manage.py makemigrations
+# 1. Create database tables & seed the 8 benchmark job roles
+python manage.py makemigrations analyzer
 python manage.py migrate
+python seed_jobs.py
+
+# 2. Train Decision Tree & TensorFlow/Keras ANN on synthetic dataset
+python train_models.py
+
+# 3. Start Django server on http://127.0.0.1:8000
 python manage.py runserver 0.0.0.0:8000
 ```
+
+VS Code users can also open the **Run and Debug** panel (`Ctrl + Shift + D`) and pick either **Run CareerAI (Live Node.js + React + SQLite)** or **Run CareerAI (Django Reference Server)** from `.vscode/launch.json`.
 
 ---
 

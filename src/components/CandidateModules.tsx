@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   Eye,
   Briefcase,
+  MessageSquare,
+  Plus,
 } from 'lucide-react';
 import {
   ScoreBreakdownBarChart,
@@ -227,19 +229,19 @@ export function DashboardView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => onNavigate('analysis')}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors"
-                >
-                  <div className="text-sm font-medium text-slate-900">Resume Diagnostics</div>
-                  <div className="text-xs text-slate-500 mt-0.5">Inspect extracted fields</div>
-                </button>
-                <button
-                  type="button"
                   onClick={() => onNavigate('matching')}
                   className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <div className="text-sm font-medium text-slate-900">Compare Job Roles</div>
-                  <div className="text-xs text-slate-500 mt-0.5">TF-IDF role compatibility</div>
+                  <div className="text-sm font-medium text-slate-900">Upload JD &amp; Match</div>
+                  <div className="text-xs text-slate-500 mt-0.5">Compare custom job descriptions</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('interview')}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors"
+                >
+                  <div className="text-sm font-medium text-slate-900">AI Mock Interview</div>
+                  <div className="text-xs text-slate-500 mt-0.5">Practice tailored Q&amp;A</div>
                 </button>
                 <button
                   type="button"
@@ -823,44 +825,76 @@ export function ResumeAnalysisView({
   );
 }
 
-// 4. JOB MATCHING MODULE
+// 4. JOB MATCHING MODULE (With Custom JD Upload/Paste & Mock Interview Launch)
 export function JobMatchingView({
+  currentUserId,
   resumes,
   selectedResume,
   onSelectResume,
   jobs,
   selectedJobId,
   onRunMatch,
+  onUploadJobDescription,
+  onDeleteCustomJob,
+  onStartMockInterview,
   selectedMatch,
   allComparisons,
   loading,
   onNavigate,
 }: {
+  currentUserId: number;
   resumes: ResumeRecord[];
   selectedResume: ResumeRecord | null;
   onSelectResume: (id: number) => void;
   jobs: JobDescription[];
   selectedJobId: number | null;
   onRunMatch: (resumeId: number, jobId: number) => Promise<void>;
+  onUploadJobDescription: (formData: FormData) => Promise<JobDescription | null>;
+  onDeleteCustomJob: (jobId: number) => Promise<void>;
+  onStartMockInterview: (resumeId: number, jobId: number) => void;
   selectedMatch: JobMatchComparison | null;
   allComparisons: JobMatchComparison[];
   loading: boolean;
   onNavigate: (tab: string) => void;
 }) {
-  if (!selectedResume) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-        <Briefcase className="w-10 h-10 text-slate-400 mx-auto" />
-        <h2 className="mt-4 font-display text-lg font-semibold text-slate-900">Upload a Resume to Compare Roles</h2>
-        <button
-          type="button"
-          onClick={() => onNavigate('upload')}
-          className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
-        >
-          Upload Resume
-        </button>
-      </div>
-    );
+  const [showJdUploader, setShowJdUploader] = useState(false);
+  const [jdTitle, setJdTitle] = useState('');
+  const [jdCompany, setJdCompany] = useState('');
+  const [jdText, setJdText] = useState('');
+  const [jdFile, setJdFile] = useState<File | null>(null);
+  const [jdUploading, setJdUploading] = useState(false);
+  const [jdError, setJdError] = useState<string | null>(null);
+
+  async function handleSubmitCustomJd(e: React.FormEvent) {
+    e.preventDefault();
+    setJdError(null);
+    if (!jdFile && jdText.trim().length < 20) {
+      setJdError('Please upload a JD file (.pdf or .txt) or paste at least 20 characters of job description text.');
+      return;
+    }
+
+    setJdUploading(true);
+    try {
+      const fd = new FormData();
+      if (jdTitle.trim()) fd.append('title', jdTitle.trim());
+      if (jdCompany.trim()) fd.append('company', jdCompany.trim());
+      if (jdText.trim()) fd.append('description', jdText.trim());
+      if (jdFile) fd.append('jdFile', jdFile);
+
+      const created = await onUploadJobDescription(fd);
+      if (created && selectedResume) {
+        await onRunMatch(selectedResume.id, created.id);
+      }
+      setJdTitle('');
+      setJdCompany('');
+      setJdText('');
+      setJdFile(null);
+      setShowJdUploader(false);
+    } catch (err) {
+      setJdError(err instanceof Error ? err.message : 'Unable to upload job description.');
+    } finally {
+      setJdUploading(false);
+    }
   }
 
   const activeJob = jobs.find((j) => j.id === (selectedJobId ?? selectedMatch?.jobId)) ?? jobs[0];
@@ -869,130 +903,276 @@ export function JobMatchingView({
     <div className="space-y-8">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">Job Role Compatibility Matcher</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-900">Job Descriptions &amp; Compatibility Matcher</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Compare your resume against benchmark &amp; recruiter job descriptions using TF-IDF vectorization and Cosine Similarity.
+            Upload your own Job Description (PDF, TXT, or pasted text) or pick a benchmark role, then compare with TF-IDF Cosine Similarity.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            aria-label="Resume selection"
-            value={selectedResume.id}
-            onChange={(e) => {
-              const id = Number(e.target.value);
-              onSelectResume(id);
-              if (activeJob) onRunMatch(id, activeJob.id);
+          <button
+            type="button"
+            onClick={() => {
+              setShowJdUploader((v) => !v);
+              setJdError(null);
             }}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
           >
-            {resumes.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.filename}
-              </option>
-            ))}
-          </select>
+            <Plus className="w-4 h-4" />
+            <span>{showJdUploader ? 'Close JD Upload' : 'Upload / Paste Job Description'}</span>
+          </button>
 
-          <select
-            aria-label="Job role selection"
-            value={activeJob?.id ?? ''}
-            onChange={(e) => onRunMatch(selectedResume.id, Number(e.target.value))}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            {jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title} ({j.company})
-              </option>
-            ))}
-          </select>
+          {selectedResume && (
+            <>
+              <select
+                aria-label="Resume selection"
+                value={selectedResume.id}
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  onSelectResume(id);
+                  if (activeJob) onRunMatch(id, activeJob.id);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                {resumes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.filename}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Job role selection"
+                value={activeJob?.id ?? ''}
+                onChange={(e) => onRunMatch(selectedResume.id, Number(e.target.value))}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 max-w-xs"
+              >
+                {jobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.title} ({j.company})
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Selected Role Deep Dive */}
-      {activeJob && selectedMatch && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+      {/* Upload or Paste Custom Job Description Panel */}
+      {showJdUploader && (
+        <form onSubmit={handleSubmitCustomJd} className="rounded-xl border border-blue-200 bg-white p-6 space-y-4">
+          <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-medium text-slate-500">
-                {activeJob.company} · {activeJob.experience_level}
-              </div>
-              <h2 className="mt-1 font-display text-xl font-bold text-slate-900">{activeJob.title}</h2>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">{activeJob.description}</p>
-            </div>
-
-            <div className="pt-4 border-t border-slate-100 grid grid-cols-3 gap-3">
-              <div>
-                <div className="text-xs text-slate-500">Compatibility</div>
-                <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-blue-600">
-                  {selectedMatch.compatibilityPct}%
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500">TF-IDF Cosine</div>
-                <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">
-                  {selectedMatch.tfidfCosinePct}%
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500">Skill Coverage</div>
-                <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">
-                  {selectedMatch.coveragePct}%
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-100 space-y-3 text-sm">
-              <div>
-                <div className="text-xs font-medium text-emerald-700 mb-1.5">
-                  Matched Skills ({selectedMatch.matchedSkills.length})
-                </div>
-                <div className="text-slate-800">
-                  {selectedMatch.matchedSkills.length > 0
-                    ? selectedMatch.matchedSkills.join(' · ')
-                    : 'No matching skills found'}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-xs font-medium text-red-700 mb-1.5">
-                  Missing Technical Skills ({selectedMatch.missingTechnicalSkills.length})
-                </div>
-                <div className="text-slate-700">
-                  {selectedMatch.missingTechnicalSkills.length > 0
-                    ? selectedMatch.missingTechnicalSkills.join(' · ')
-                    : 'All required technical skills matched'}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-xs font-medium text-amber-700 mb-1.5">
-                  Missing Soft Skills ({selectedMatch.missingSoftSkills.length})
-                </div>
-                <div className="text-slate-700">
-                  {selectedMatch.missingSoftSkills.length > 0
-                    ? selectedMatch.missingSoftSkills.join(' · ')
-                    : 'All required soft skills matched'}
-                </div>
-              </div>
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Upload or Paste a Job Description
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Required skills are automatically extracted for TF-IDF matching and tailored Mock Interviews.
+              </p>
             </div>
           </div>
 
-          <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="font-display text-base font-semibold text-slate-900">
-                  Multi-Role Compatibility Benchmark
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Comparing {selectedResume.filename} against all {allComparisons.length} roles simultaneously
-                </p>
-              </div>
-              {loading && <span className="text-xs text-slate-500">Recalculating...</span>}
+          {jdError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
+              {jdError}
             </div>
-            <JobCompatibilityBarChart matches={allComparisons} />
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Job Title</label>
+              <input
+                type="text"
+                value={jdTitle}
+                onChange={(e) => setJdTitle(e.target.value)}
+                placeholder="e.g. Junior Full-Stack Python Developer"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Company (Optional)</label>
+              <input
+                type="text"
+                value={jdCompany}
+                onChange={(e) => setJdCompany(e.target.value)}
+                placeholder="e.g. Infosys / Custom Target Role"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
-        </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Option A: Upload Job Description File (.pdf or .txt, max 5 MB)
+            </label>
+            <input
+              type="file"
+              accept=".pdf,.txt,application/pdf,text/plain"
+              onChange={(e) => setJdFile(e.target.files?.[0] ?? null)}
+              className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border file:border-slate-300 file:bg-slate-50 file:px-4 file:py-2 file:text-xs file:font-medium file:text-slate-800 hover:file:bg-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Option B: Or Paste Full Job Description Text
+            </label>
+            <textarea
+              rows={5}
+              value={jdText}
+              onChange={(e) => setJdText(e.target.value)}
+              placeholder="Paste the role responsibilities, required technical stack, and qualifications here..."
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setShowJdUploader(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={jdUploading}
+              className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              {jdUploading ? 'Saving & Matching...' : 'Save Job Description & Match'}
+            </button>
+          </div>
+        </form>
       )}
+
+      {!selectedResume ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+          <Briefcase className="w-10 h-10 text-slate-400 mx-auto" />
+          <h2 className="mt-4 font-display text-lg font-semibold text-slate-900">Upload a Resume to Compare Roles</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            You can upload your Job Description above right now, and upload a PDF Resume to compute compatibility &amp; start a Mock Interview.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('upload')}
+            className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+          >
+            Upload Resume
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Selected Role Deep Dive */}
+          {activeJob && selectedMatch && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-medium text-slate-500">
+                      {activeJob.company} · {activeJob.experience_level}
+                    </div>
+                    <h2 className="mt-1 font-display text-xl font-bold text-slate-900">{activeJob.title}</h2>
+                  </div>
+                  {activeJob.is_system_role === 0 && activeJob.created_by_user_id === currentUserId && (
+                    <button
+                      type="button"
+                      title="Delete custom job description"
+                      onClick={() => onDeleteCustomJob(activeJob.id)}
+                      className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-sm text-slate-600 leading-relaxed max-h-36 overflow-y-auto">
+                  {activeJob.description}
+                </p>
+
+                <div className="pt-4 border-t border-slate-100 grid grid-cols-3 gap-3">
+                  <div>
+                    <div className="text-xs text-slate-500">Compatibility</div>
+                    <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-blue-600">
+                      {selectedMatch.compatibilityPct}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">TF-IDF Cosine</div>
+                    <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">
+                      {selectedMatch.tfidfCosinePct}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">Skill Coverage</div>
+                    <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">
+                      {selectedMatch.coveragePct}%
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 space-y-3 text-sm">
+                  <div>
+                    <div className="text-xs font-medium text-emerald-700 mb-1.5">
+                      Matched Skills ({selectedMatch.matchedSkills.length})
+                    </div>
+                    <div className="text-slate-800">
+                      {selectedMatch.matchedSkills.length > 0
+                        ? selectedMatch.matchedSkills.join(' · ')
+                        : 'No matching skills found'}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-medium text-red-700 mb-1.5">
+                      Missing Technical Skills ({selectedMatch.missingTechnicalSkills.length})
+                    </div>
+                    <div className="text-slate-700">
+                      {selectedMatch.missingTechnicalSkills.length > 0
+                        ? selectedMatch.missingTechnicalSkills.join(' · ')
+                        : 'All required technical skills matched'}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-medium text-amber-700 mb-1.5">
+                      Missing Soft Skills ({selectedMatch.missingSoftSkills.length})
+                    </div>
+                    <div className="text-slate-700">
+                      {selectedMatch.missingSoftSkills.length > 0
+                        ? selectedMatch.missingSoftSkills.join(' · ')
+                        : 'All required soft skills matched'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => onStartMockInterview(selectedResume.id, activeJob.id)}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    <span>Start Mock Interview for This Job &amp; Resume</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-slate-900">
+                      Multi-Role Compatibility Benchmark
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Comparing {selectedResume.filename} against all {allComparisons.length} roles simultaneously
+                    </p>
+                  </div>
+                  {loading && <span className="text-xs text-slate-500">Recalculating...</span>}
+                </div>
+                <JobCompatibilityBarChart matches={allComparisons} />
+              </div>
+            </div>
+          )}
 
       {/* Full Comparison Table */}
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -1043,6 +1223,8 @@ export function JobMatchingView({
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

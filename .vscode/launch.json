@@ -1,0 +1,24 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run CareerAI (Live Node.js + React + SQLite)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Run CareerAI (Django Reference Server)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/django_reference/manage.py",
+      "args": ["runserver", "0.0.0.0:8000"],
+      "cwd": "${workspaceFolder}/django_reference",
+      "django": true,
+      "console": "integratedTerminal"
+    }
+  ]
+}

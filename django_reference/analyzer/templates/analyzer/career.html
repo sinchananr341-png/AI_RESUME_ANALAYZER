@@ -1,0 +1,30 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<h1 class="h4 fw-bold mb-3">AI Career Recommendations (ANN &amp; Decision Tree)</h1>
+{% if prediction %}
+<div class="alert alert-warning small">
+  Models are trained on a labeled synthetic dataset (80% train / 20% test). Results reflect learned skill patterns rather than guaranteed hiring outcomes.
+</div>
+<div class="row g-4">
+  <div class="col-md-6">
+    <div class="card p-4">
+      <div class="small text-muted">Primary ANN Prediction</div>
+      <div class="h3 fw-bold text-primary">{{ prediction.predicted_role }} ({{ prediction.confidence }}%)</div>
+      <p class="small mb-1"><strong>Decision Tree Comparison:</strong> {{ prediction.dt_prediction }}</p>
+      <p class="small mb-0"><strong>Supporting Skills:</strong> {{ prediction.supporting_skills|join:", " }}</p>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card p-4">
+      <h2 class="h6 fw-bold mb-3">Top 3 Career Categories</h2>
+      {% for item in prediction.top_three %}
+        <div class="d-flex justify-content-between small"><span>{{ item.role }}</span><strong>{{ item.probability }}%</strong></div>
+        <div class="progress mb-2" style="height:8px;"><div class="progress-bar" style="width:{{ item.probability }}%"></div></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card p-4 text-muted">Upload a resume first to generate career predictions.</div>
+{% endif %}
+{% endblock %}

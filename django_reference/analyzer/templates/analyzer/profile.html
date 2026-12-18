@@ -1,0 +1,31 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<h1 class="h4 fw-bold mb-3">Profile &amp; Recruiter Visibility</h1>
+<div class="card p-4 col-md-7">
+  <form method="post">
+    {% csrf_token %}
+    <div class="mb-3">
+      <label class="form-label small fw-semibold">Headline</label>
+      <input name="headline" value="{{ user.candidate_profile.headline|default:'' }}" class="form-control" />
+    </div>
+    <div class="mb-3">
+      <label class="form-label small fw-semibold">Degree</label>
+      <input name="degree" value="{{ user.candidate_profile.degree|default:'' }}" class="form-control" />
+    </div>
+    <div class="mb-3">
+      <label class="form-label small fw-semibold">Location</label>
+      <input name="location" value="{{ user.candidate_profile.location|default:'' }}" class="form-control" />
+    </div>
+    {% if user.role == "candidate" %}
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" name="share_with_recruiters" id="shareCheck"
+             {% if user.candidate_profile.share_with_recruiters %}checked{% endif %} />
+      <label class="form-check-label small" for="shareCheck">
+        Share my latest resume profile with Recruiters
+      </label>
+    </div>
+    {% endif %}
+    <button class="btn btn-dark btn-sm">Save Profile</button>
+  </form>
+</div>
+{% endblock %}

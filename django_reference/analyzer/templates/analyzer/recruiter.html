@@ -1,0 +1,51 @@
+{% extends "analyzer/base.html" %}
+{% block content %}
+<h1 class="h4 fw-bold mb-4">Recruiter Dashboard</h1>
+<div class="row g-4">
+  <div class="col-md-5">
+    <div class="card p-4">
+      <h2 class="h6 fw-bold mb-3">Add Job Description</h2>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="add_job" value="1" />
+        <input name="title" class="form-control mb-2" placeholder="Role Title" required />
+        <input name="company" class="form-control mb-2" placeholder="Company" required />
+        <input name="tech_skills" class="form-control mb-2" placeholder="Python, Django, SQL" required />
+        <textarea name="description" class="form-control mb-3" rows="3" placeholder="Job description" required></textarea>
+        <button class="btn btn-dark btn-sm w-100">Publish Job</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-md-7">
+    <div class="card p-4 mb-4">
+      <h2 class="h6 fw-bold mb-3">Opt-In Shared Candidates</h2>
+      <form method="get" class="mb-3 d-flex gap-2">
+        <input name="skill" value="{{ skill_q }}" class="form-control form-control-sm" placeholder="Filter by skill..." />
+        <button class="btn btn-outline-dark btn-sm">Filter</button>
+      </form>
+      {% for c in candidates %}
+      <div class="border-bottom py-2 d-flex justify-content-between align-items-center">
+        <div>
+          <div class="fw-semibold">{{ c.user.first_name|default:c.user.username }}</div>
+          <div class="small text-muted">{{ c.skills|join:", " }}</div>
+        </div>
+        <div class="text-end">
+          <span class="fw-bold text-primary me-2">{{ c.score }}%</span>
+          {% if selected_job %}
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="shortlist_resume_id" value="{{ c.resume.id }}" />
+            <input type="hidden" name="job_id" value="{{ selected_job.id }}" />
+            <input type="hidden" name="match_score" value="{{ c.score }}" />
+            <button class="btn btn-dark btn-sm">Shortlist</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <div class="text-muted small">No candidates opted into recruiter sharing yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
