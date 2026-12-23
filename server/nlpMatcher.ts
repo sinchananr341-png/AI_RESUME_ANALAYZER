@@ -24,6 +24,13 @@ export interface JobMatchComparison {
   coveragePct: number;
 }
 
+export interface LearningResourceLink {
+  title: string;
+  platform: string;
+  url: string;
+  kind: 'read' | 'video';
+}
+
 export interface RoadmapStage {
   stageNumber: number;
   title: string;
@@ -35,6 +42,8 @@ export interface RoadmapStage {
     resourceTitle: string;
     resourceType: string;
     estimatedHours: number;
+    readingLinks?: LearningResourceLink[];
+    videoLinks?: LearningResourceLink[];
   }>;
 }
 
@@ -225,6 +234,265 @@ const RESOURCE_CATALOG: Record<string, { resourceTitle: string; resourceType: st
   Accessibility: { resourceTitle: 'WCAG AA Contrast & Keyboard Navigation Audit', resourceType: 'A11y Checklist', hours: 6 },
 };
 
+const CURATED_READ_DOCS: Record<string, Array<{ title: string; platform: string; url: string }>> = {
+  Python: [
+    { title: 'Official Python 3 Tutorial', platform: 'Python Docs', url: 'https://docs.python.org/3/tutorial/' },
+    { title: 'Real Python Guides & Tutorials', platform: 'Real Python', url: 'https://realpython.com/search?q=python+fundamentals' },
+  ],
+  OOP: [
+    { title: 'Object-Oriented Programming in Python', platform: 'Real Python', url: 'https://realpython.com/python3-object-oriented-programming/' },
+    { title: 'OOP Concepts & Design Patterns', platform: 'Refactoring Guru', url: 'https://refactoring.guru/design-patterns' },
+  ],
+  Django: [
+    { title: 'Official Django Documentation & Polls Tutorial', platform: 'Django Docs', url: 'https://docs.djangoproject.com/en/stable/intro/tutorial01/' },
+    { title: 'Django Girls Open Study Guide', platform: 'Django Girls', url: 'https://tutorial.djangogirls.org/en/' },
+  ],
+  'Django REST Framework': [
+    { title: 'DRF Quickstart & Serializers Guide', platform: 'DRF Official Docs', url: 'https://www.django-rest-framework.org/tutorial/quickstart/' },
+    { title: 'Building REST APIs with Django', platform: 'Real Python', url: 'https://realpython.com/search?q=django+rest+framework' },
+  ],
+  'REST API': [
+    { title: 'RESTful Web API Design Best Practices', platform: 'Microsoft Learn', url: 'https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design' },
+    { title: 'HTTP Methods & Status Codes Reference', platform: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods' },
+  ],
+  SQL: [
+    { title: 'Interactive SQL Lessons & Joins', platform: 'SQLBolt', url: 'https://sqlbolt.com/' },
+    { title: 'SQL Reference & Query Examples', platform: 'W3Schools', url: 'https://www.w3schools.com/sql/' },
+  ],
+  PostgreSQL: [
+    { title: 'PostgreSQL Official Tutorial', platform: 'PostgreSQL Docs', url: 'https://www.postgresql.org/docs/current/tutorial.html' },
+    { title: 'PostgreSQL Practical Exercises', platform: 'PostgreSQL Tutorial', url: 'https://www.postgresqltutorial.com/' },
+  ],
+  MySQL: [
+    { title: 'MySQL Official Getting Started Guide', platform: 'MySQL Docs', url: 'https://dev.mysql.com/doc/mysql-getting-started/en/' },
+    { title: 'MySQL Queries & Schema Tutorial', platform: 'W3Schools', url: 'https://www.w3schools.com/mysql/' },
+  ],
+  Git: [
+    { title: 'Pro Git Book (Free Complete Edition)', platform: 'Git Official', url: 'https://git-scm.com/book/en/v2' },
+    { title: 'Learn Git Branching Interactive Sandbox', platform: 'GitHub Docs', url: 'https://docs.github.com/en/get-started/using-git/about-git' },
+  ],
+  Docker: [
+    { title: 'Docker Official Get Started Guide', platform: 'Docker Docs', url: 'https://docs.docker.com/get-started/' },
+    { title: 'Docker Compose Multi-Container Apps', platform: 'Docker Docs', url: 'https://docs.docker.com/compose/gettingstarted/' },
+  ],
+  React: [
+    { title: 'Learn React — Describing UI & Managing State', platform: 'React Official Docs', url: 'https://react.dev/learn' },
+    { title: 'React TypeScript Cheatsheet', platform: 'React + TS Guide', url: 'https://react-typescript-cheatsheet.netlify.app/' },
+  ],
+  TypeScript: [
+    { title: 'TypeScript Handbook & Everyday Types', platform: 'TypeScript Docs', url: 'https://www.typescriptlang.org/docs/handbook/intro.html' },
+    { title: 'TypeScript for JS Programmers', platform: 'TypeScript Docs', url: 'https://www.typescriptlang.org/docs/handbook/typescript-in-5-minutes.html' },
+  ],
+  JavaScript: [
+    { title: 'JavaScript Guide & Async/Await', platform: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide' },
+    { title: 'The Modern JavaScript Tutorial', platform: 'JavaScript.info', url: 'https://javascript.info/' },
+  ],
+  HTML5: [
+    { title: 'HTML Elements & Semantic Structure', platform: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML' },
+    { title: 'Web.dev Learn HTML Course', platform: 'web.dev', url: 'https://web.dev/learn/html' },
+  ],
+  CSS3: [
+    { title: 'CSS Layout, Flexbox & Grid Guide', platform: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web/CSS' },
+    { title: 'Web.dev Learn CSS Modules', platform: 'web.dev', url: 'https://web.dev/learn/css' },
+  ],
+  'Tailwind CSS': [
+    { title: 'Tailwind CSS Official Documentation', platform: 'Tailwind Docs', url: 'https://tailwindcss.com/docs/styling-with-utility-classes' },
+    { title: 'Responsive Design Utilities Guide', platform: 'Tailwind Docs', url: 'https://tailwindcss.com/docs/responsive-design' },
+  ],
+  'Node.js': [
+    { title: 'Node.js Official Introduction & Guides', platform: 'Node.js Docs', url: 'https://nodejs.org/en/learn/getting-started/introduction-to-nodejs' },
+    { title: 'Express.js Routing & Middleware Guide', platform: 'Express Docs', url: 'https://expressjs.com/en/guide/routing.html' },
+  ],
+  Flask: [
+    { title: 'Flask Official Quickstart & Blueprints', platform: 'Flask Docs', url: 'https://flask.palletsprojects.com/en/stable/quickstart/' },
+    { title: 'Flask Web App Mega-Guide', platform: 'Real Python', url: 'https://realpython.com/tutorials/flask/' },
+  ],
+  FastAPI: [
+    { title: 'FastAPI Official Tutorial & User Guide', platform: 'FastAPI Docs', url: 'https://fastapi.tiangolo.com/tutorial/' },
+    { title: 'Async Python APIs with FastAPI', platform: 'Real Python', url: 'https://realpython.com/fastapi-python-web-apis/' },
+  ],
+  'Machine Learning': [
+    { title: 'Intro to Machine Learning Interactive Guide', platform: 'Kaggle Learn', url: 'https://www.kaggle.com/learn/intro-to-machine-learning' },
+    { title: 'Google Machine Learning Crash Course', platform: 'Google Developers', url: 'https://developers.google.com/machine-learning/crash-course' },
+  ],
+  'Scikit-learn': [
+    { title: 'Scikit-learn User Guide & Pipelines', platform: 'Scikit-learn Docs', url: 'https://scikit-learn.org/stable/user_guide.html' },
+    { title: 'Working With Text Data (TF-IDF)', platform: 'Scikit-learn Docs', url: 'https://scikit-learn.org/stable/tutorial/text_analytics/working_with_text_data.html' },
+  ],
+  TensorFlow: [
+    { title: 'TensorFlow 2 Official Beginner Tutorials', platform: 'TensorFlow Docs', url: 'https://www.tensorflow.org/tutorials' },
+    { title: 'Intro to Deep Learning Exercises', platform: 'Kaggle Learn', url: 'https://www.kaggle.com/learn/intro-to-deep-learning' },
+  ],
+  Keras: [
+    { title: 'Keras Developer Guides & Sequential API', platform: 'Keras Docs', url: 'https://keras.io/guides/' },
+    { title: 'Training & Evaluation with Keras', platform: 'TensorFlow Docs', url: 'https://www.tensorflow.org/guide/keras/training_with_built_in_methods' },
+  ],
+  NLP: [
+    { title: 'Natural Language Processing Curriculum', platform: 'Hugging Face Learn', url: 'https://huggingface.co/learn/nlp-course' },
+    { title: 'NLTK Book & Text Processing Basics', platform: 'NLTK Docs', url: 'https://www.nltk.org/book/' },
+  ],
+  Pandas: [
+    { title: '10 Minutes to Pandas & User Guide', platform: 'Pandas Docs', url: 'https://pandas.pydata.org/docs/user_guide/10min.html' },
+    { title: 'Hands-On Pandas Micro-Course', platform: 'Kaggle Learn', url: 'https://www.kaggle.com/learn/pandas' },
+  ],
+  NumPy: [
+    { title: 'NumPy Quickstart & Array Broadcasting', platform: 'NumPy Docs', url: 'https://numpy.org/doc/stable/user/quickstart.html' },
+    { title: 'NumPy Illustrated Visual Guide', platform: 'Real Python', url: 'https://realpython.com/numpy-tutorial/' },
+  ],
+  'Power BI': [
+    { title: 'Get Started Building with Power BI', platform: 'Microsoft Learn', url: 'https://learn.microsoft.com/en-us/training/powerplatform/power-bi' },
+    { title: 'DAX Fundamentals & Data Modeling', platform: 'Microsoft Learn', url: 'https://learn.microsoft.com/en-us/dax/' },
+  ],
+  Tableau: [
+    { title: 'Tableau Official Free Training Videos & Docs', platform: 'Tableau Learn', url: 'https://www.tableau.com/learn/training' },
+    { title: 'Visual Analytics Best Practices', platform: 'Tableau Help', url: 'https://help.tableau.com/current/pro/desktop/en-us/gettingstarted_overview.htm' },
+  ],
+  Selenium: [
+    { title: 'Selenium WebDriver Official Docs', platform: 'Selenium Docs', url: 'https://www.selenium.dev/documentation/webdriver/' },
+    { title: 'Page Object Model & Test Patterns', platform: 'Selenium Docs', url: 'https://www.selenium.dev/documentation/test_practices/encouraged/page_object_models/' },
+  ],
+  Postman: [
+    { title: 'Postman Learning Center & API Tests', platform: 'Postman Docs', url: 'https://learning.postman.com/docs/getting-started/overview/' },
+    { title: 'Writing Automated Test Scripts in Postman', platform: 'Postman Docs', url: 'https://learning.postman.com/docs/writing-scripts/test-scripts/' },
+  ],
+  Jira: [
+    { title: 'Jira Software Agile Guides', platform: 'Atlassian Docs', url: 'https://www.atlassian.com/software/jira/guides' },
+    { title: 'Scrum & Kanban Bug Tracking Workflow', platform: 'Atlassian Agile', url: 'https://www.atlassian.com/agile' },
+  ],
+  Java: [
+    { title: 'Official Java Language Tutorials', platform: 'Oracle Java Docs', url: 'https://dev.java/learn/' },
+    { title: 'Java Collections & Streams Guide', platform: 'Baeldung', url: 'https://www.baeldung.com/java-8-streams' },
+  ],
+  'Spring Boot': [
+    { title: 'Spring Boot Building a RESTful Web Service', platform: 'Spring Guides', url: 'https://spring.io/guides/gs/rest-service' },
+    { title: 'Spring Data JPA Official Guide', platform: 'Spring Guides', url: 'https://spring.io/guides/gs/accessing-data-jpa' },
+  ],
+  Figma: [
+    { title: 'Figma Learn Design Fundamentals', platform: 'Figma Help', url: 'https://help.figma.com/hc/en-us/categories/360002051613' },
+    { title: 'Auto Layout & Components Guide', platform: 'Figma Help', url: 'https://help.figma.com/hc/en-us/articles/360040451373' },
+  ],
+  'User Research': [
+    { title: 'UX Research Methods Field Guide', platform: 'Nielsen Norman Group', url: 'https://www.nngroup.com/articles/which-ux-research-methods/' },
+    { title: 'Usability Testing 101 Guide', platform: 'Nielsen Norman Group', url: 'https://www.nngroup.com/articles/usability-testing-101/' },
+  ],
+  Accessibility: [
+    { title: 'Web Accessibility Fundamentals (WCAG)', platform: 'W3C WAI', url: 'https://www.w3.org/WAI/fundamentals/accessibility-intro/' },
+    { title: 'Web.dev Learn Accessibility', platform: 'web.dev', url: 'https://web.dev/learn/accessibility' },
+  ],
+};
+
+export function getSkillLearningLinks(skill: string): {
+  readingLinks: LearningResourceLink[];
+  videoLinks: LearningResourceLink[];
+} {
+  const cleanSkill = skill.replace(/\s+Deep Dive$/i, '').replace(/\s+Core Fundamentals$/i, '').trim();
+  const curated = CURATED_READ_DOCS[cleanSkill] ?? CURATED_READ_DOCS[skill];
+
+  const isDataOrMl = /machine learning|scikit|tensorflow|keras|nlp|pandas|numpy|data|statistics/i.test(cleanSkill);
+  const isCapstone = /capstone/i.test(cleanSkill);
+  const isSoftOrInterview = /communication|teamwork|leadership|storytelling|problem solving|critical thinking|analytical/i.test(cleanSkill);
+
+  let readingLinks: LearningResourceLink[];
+  if (curated) {
+    readingLinks = curated.map((c) => ({ ...c, kind: 'read' as const }));
+  } else if (isCapstone) {
+    readingLinks = [
+      {
+        title: 'Writing Effective Project READMEs & Docs',
+        platform: 'GitHub Docs',
+        url: 'https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes',
+        kind: 'read',
+      },
+      {
+        title: 'Role-Based Developer Roadmaps & Checklists',
+        platform: 'roadmap.sh',
+        url: 'https://roadmap.sh/',
+        kind: 'read',
+      },
+    ];
+  } else if (isSoftOrInterview) {
+    readingLinks = [
+      {
+        title: 'STAR Method & Behavioral Interview Guide',
+        platform: 'Tech Interview Handbook',
+        url: 'https://www.techinterviewhandbook.org/behavioral-interview/',
+        kind: 'read',
+      },
+      {
+        title: 'Engineering Communication & Code Reviews',
+        platform: 'Google Eng Practices',
+        url: 'https://google.github.io/eng-practices/review/',
+        kind: 'read',
+      },
+    ];
+  } else {
+    readingLinks = [
+      {
+        title: `${cleanSkill} Reference & Tutorials`,
+        platform: 'GeeksforGeeks',
+        url: `https://www.geeksforgeeks.org/search/?gq=${encodeURIComponent(cleanSkill)}`,
+        kind: 'read',
+      },
+      {
+        title: `${cleanSkill} Practical Articles`,
+        platform: 'freeCodeCamp News',
+        url: `https://www.freecodecamp.org/news/search/?query=${encodeURIComponent(cleanSkill)}`,
+        kind: 'read',
+      },
+    ];
+  }
+
+  const videoLinks: LearningResourceLink[] = [
+    {
+      title: `${cleanSkill} Video Tutorials & Crash Courses`,
+      platform: 'YouTube',
+      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${cleanSkill} full tutorial course`)}`,
+      kind: 'video',
+    },
+    {
+      title: isDataOrMl
+        ? `${cleanSkill} Interactive Notebooks & Lessons`
+        : `${cleanSkill} Guided Coding Curriculum`,
+      platform: isDataOrMl ? 'Kaggle Learn' : 'freeCodeCamp',
+      url: isDataOrMl
+        ? 'https://www.kaggle.com/learn'
+        : `https://www.freecodecamp.org/news/search/?query=${encodeURIComponent(cleanSkill)}`,
+      kind: 'video',
+    },
+    {
+      title: `${cleanSkill} Structured Video Courses`,
+      platform: 'Coursera',
+      url: `https://www.coursera.org/search?query=${encodeURIComponent(cleanSkill)}`,
+      kind: 'video',
+    },
+    {
+      title: `${cleanSkill} University & Professional Lectures`,
+      platform: 'edX',
+      url: `https://www.edx.org/search?q=${encodeURIComponent(cleanSkill)}`,
+      kind: 'video',
+    },
+  ];
+
+  return { readingLinks, videoLinks };
+}
+
+export function enrichRoadmapStages(stages: RoadmapStage[]): RoadmapStage[] {
+  return stages.map((stage) => ({
+    ...stage,
+    milestones: stage.milestones.map((ms) => {
+      if (ms.readingLinks && ms.readingLinks.length > 0 && ms.videoLinks && ms.videoLinks.length > 0) {
+        return ms;
+      }
+      const links = getSkillLearningLinks(ms.skill);
+      return {
+        ...ms,
+        readingLinks: ms.readingLinks && ms.readingLinks.length > 0 ? ms.readingLinks : links.readingLinks,
+        videoLinks: ms.videoLinks && ms.videoLinks.length > 0 ? ms.videoLinks : links.videoLinks,
+      };
+    }),
+  }));
+}
+
 export function generateLearningRoadmap(
   targetRole: string,
   missingTechnical: string[],
@@ -266,6 +534,7 @@ export function generateLearningRoadmap(
       resourceType: 'Structured Module',
       hours: 8,
     };
+    const links = getSkillLearningLinks(skill);
     return {
       id: `${stagePrefix}-${idx + 1}`,
       skill,
@@ -273,10 +542,14 @@ export function generateLearningRoadmap(
       resourceTitle: meta.resourceTitle,
       resourceType: meta.resourceType,
       estimatedHours: meta.hours,
+      readingLinks: links.readingLinks,
+      videoLinks: links.videoLinks,
     };
   };
 
   const softFocus = missingSoft.length > 0 ? missingSoft.slice(0, 2).join(' & ') : 'Technical Communication';
+  const capstoneLinks = getSkillLearningLinks(`${targetRole} Capstone`);
+  const softLinks = getSkillLearningLinks(softFocus);
 
   return [
     {
@@ -309,6 +582,8 @@ export function generateLearningRoadmap(
           resourceTitle: 'End-to-End Architecture & Documentation Checklist',
           resourceType: 'Capstone Project',
           estimatedHours: 16,
+          readingLinks: capstoneLinks.readingLinks,
+          videoLinks: capstoneLinks.videoLinks,
         },
         {
           id: 's4-2',
@@ -317,6 +592,8 @@ export function generateLearningRoadmap(
           resourceTitle: 'STAR Method & Technical System Walkthroughs',
           resourceType: 'Interview Prep',
           estimatedHours: 8,
+          readingLinks: softLinks.readingLinks,
+          videoLinks: softLinks.videoLinks,
         },
       ],
     },

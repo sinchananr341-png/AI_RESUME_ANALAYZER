@@ -7,12 +7,48 @@ import {
   Trash2,
   AlertCircle,
   BookOpen,
+  Download,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   JobDescription,
+  MockInterviewDifficulty,
   MockInterviewSession,
   ResumeRecord,
 } from '../types';
+
+const DIFFICULTY_LEVELS: Array<{
+  id: MockInterviewDifficulty;
+  label: string;
+  subtitle: string;
+  questionCount: number;
+}> = [
+  {
+    id: 'easy',
+    label: 'Level 1: Easy',
+    subtitle: 'Core fundamentals, terminology & resume walkthrough',
+    questionCount: 5,
+  },
+  {
+    id: 'medium',
+    label: 'Level 2: Medium',
+    subtitle: 'Applied engineering, API/data design & trade-offs',
+    questionCount: 5,
+  },
+  {
+    id: 'hard',
+    label: 'Level 3: Hard',
+    subtitle: 'Scalability, edge cases, architecture & leadership',
+    questionCount: 5,
+  },
+];
+
+function formatDifficulty(d: string | undefined): string {
+  if (d === 'easy') return 'Easy';
+  if (d === 'hard') return 'Hard';
+  return 'Medium';
+}
 
 export function MockInterviewView({
   resumes,
@@ -23,6 +59,7 @@ export function MockInterviewView({
   onStartSession,
   onSubmitAnswer,
   onDeleteSession,
+  onDownloadQaPdf,
   onNavigate,
 }: {
   resumes: ResumeRecord[];
@@ -30,20 +67,30 @@ export function MockInterviewView({
   jobs: JobDescription[];
   selectedJobId: number | null;
   sessions: MockInterviewSession[];
-  onStartSession: (resumeId: number, jobId: number, focusMode: string) => Promise<MockInterviewSession | null>;
+  onStartSession: (
+    resumeId: number,
+    jobId: number,
+    focusMode: string,
+    difficulty: MockInterviewDifficulty
+  ) => Promise<MockInterviewSession | null>;
   onSubmitAnswer: (sessionId: number, questionIndex: number, answerText: string) => Promise<MockInterviewSession | null>;
   onDeleteSession: (sessionId: number) => Promise<void>;
+  onDownloadQaPdf: (sessionId: number, jobTitle: string, difficulty: string) => Promise<void>;
   onNavigate: (tab: string) => void;
 }) {
   const [resumeId, setResumeId] = useState<number>(selectedResume?.id ?? resumes[0]?.id ?? 0);
   const [jobId, setJobId] = useState<number>(selectedJobId ?? jobs[0]?.id ?? 0);
   const [focusMode, setFocusMode] = useState<string>('mixed');
+  const [difficulty, setDifficulty] = useState<MockInterviewDifficulty>('easy');
   const [activeSessionId, setActiveSessionId] = useState<number | null>(sessions[0]?.id ?? null);
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number>(0);
   const [answerDraft, setAnswerDraft] = useState<string>('');
   const [starting, setStarting] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [showIdealPreview, setShowIdealPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorAction, setErrorAction] = useState<'start' | 'evaluate' | null>(null);
 
   useEffect(() => {
     if (selectedResume && !resumeId) setResumeId(selectedResume.id);
@@ -60,41 +107,77 @@ export function MockInterviewView({
 
   useEffect(() => {
     setAnswerDraft(existingEvaluation?.answerText ?? '');
+    setShowIdealPreview(false);
   }, [activeSession?.id, activeQuestionIdx, existingEvaluation?.answerText]);
 
-  async function handleStart(e: FormEvent) {
-    e.preventDefault();
+  const isSessionComplete =
+    Boolean(activeSession) &&
+    activeSession!.questions.length > 0 &&
+    activeSession!.answers.length >= activeSession!.questions.length;
+
+  async function triggerStartSession() {
     setError(null);
+    setErrorAction(null);
     if (!resumeId || !jobId) {
       setError('Please upload a resume and select a job description first.');
       return;
     }
     setStarting(true);
     try {
-      const created = await onStartSession(resumeId, jobId, focusMode);
+      const created = await onStartSession(resumeId, jobId, focusMode, difficulty);
       if (created) {
         setActiveSessionId(created.id);
         setActiveQuestionIdx(0);
         setAnswerDraft('');
+        setShowIdealPreview(false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start mock interview.');
+      setErrorAction('start');
     } finally {
       setStarting(false);
     }
   }
 
-  async function handleEvaluate(e: FormEvent) {
+  async function handleStart(e: FormEvent) {
     e.preventDefault();
+    await triggerStartSession();
+  }
+
+  async function triggerEvaluateAnswer() {
     if (!activeSession || !activeQuestion) return;
     setError(null);
+    setErrorAction(null);
     setEvaluating(true);
     try {
       await onSubmitAnswer(activeSession.id, activeQuestion.index, answerDraft);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to evaluate answer.');
+      setErrorAction('evaluate');
     } finally {
       setEvaluating(false);
+    }
+  }
+
+  async function handleEvaluate(e: FormEvent) {
+    e.preventDefault();
+    await triggerEvaluateAnswer();
+  }
+
+  async function handleDownloadPdf() {
+    if (!activeSession) return;
+    setError(null);
+    setDownloadingPdf(true);
+    try {
+      await onDownloadQaPdf(
+        activeSession.id,
+        activeSession.job_title,
+        activeSession.difficulty || 'medium'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to download Q&A PDF.');
+    } finally {
+      setDownloadingPdf(false);
     }
   }
 
@@ -106,22 +189,22 @@ export function MockInterviewView({
           Upload Your Resume &amp; Job Description First
         </h2>
         <p className="mt-1 text-sm text-slate-600 max-w-md mx-auto">
-          The AI Mock Interview generates questions directly from your uploaded PDF resume and target job description.
+          The AI Mock Interview has 3 levels (Easy, Medium, Hard — 5 questions each) generated directly from your uploaded PDF resume and target job description.
         </p>
-        <div className="mt-5 flex justify-center gap-3">
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
           <button
             type="button"
             onClick={() => onNavigate('upload')}
             className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
           >
-            Upload Resume
+            Upload Resume &amp; JD
           </button>
           <button
             type="button"
             onClick={() => onNavigate('matching')}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800"
           >
-            Upload Job Description
+            Job Matching
           </button>
         </div>
       </div>
@@ -134,82 +217,155 @@ export function MockInterviewView({
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900">AI Mock Interview</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Practice 5 tailored interview questions generated from your uploaded Resume and target Job Description, with structured rubric scoring.
+            Practice across 3 difficulty levels (Easy, Medium, Hard) with 5 tailored questions per level, rubric scoring, and downloadable Q&amp;A answer guides.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => onNavigate('matching')}
+          onClick={() => onNavigate('upload')}
           className="text-xs font-medium text-blue-600 hover:text-blue-700 whitespace-nowrap"
         >
-          Upload another Job Description →
+          Upload another Resume or JD →
         </button>
       </div>
 
-      {/* Session Configuration Bar */}
-      <form
-        onSubmit={handleStart}
-        className="rounded-xl border border-slate-200 bg-white p-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-end"
-      >
-        <div className="md:col-span-4">
-          <label className="block text-xs font-medium text-slate-700 mb-1">Uploaded Resume</label>
-          <select
-            value={resumeId}
-            onChange={(e) => setResumeId(Number(e.target.value))}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            {resumes.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.filename}
-              </option>
-            ))}
-          </select>
+      {/* 3-Level Selector & Configuration */}
+      <form onSubmit={handleStart} className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+        <div>
+          <div className="text-xs font-medium text-slate-700 mb-2">
+            Select Interview Difficulty Level (5 Questions per Level)
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {DIFFICULTY_LEVELS.map((lvl) => {
+              const selected = difficulty === lvl.id;
+              const levelSessions = sessions.filter((s) => (s.difficulty || 'medium') === lvl.id);
+              const bestScore = levelSessions.reduce<number | null>(
+                (best, s) => (s.overall_score !== null && (best === null || s.overall_score > best) ? s.overall_score : best),
+                null
+              );
+              return (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  onClick={() => setDifficulty(lvl.id)}
+                  className={`rounded-lg border p-4 text-left transition-colors ${
+                    selected
+                      ? 'border-blue-600 bg-blue-50/50'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-sm font-semibold text-slate-900">
+                      {lvl.label}
+                    </span>
+                    <span className="font-mono text-xs tabular-nums text-slate-500">
+                      {lvl.questionCount} Qs
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">{lvl.subtitle}</p>
+                  <div className="mt-2 text-xs text-slate-500 tabular-nums">
+                    {levelSessions.length > 0
+                      ? `${levelSessions.length} session${levelSessions.length > 1 ? 's' : ''}${
+                          bestScore !== null ? ` · Best ${bestScore}/10` : ''
+                        }`
+                      : 'Not attempted yet'}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="md:col-span-4">
-          <label className="block text-xs font-medium text-slate-700 mb-1">Target / Uploaded Job Description</label>
-          <select
-            value={jobId}
-            onChange={(e) => setJobId(Number(e.target.value))}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            {jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title} ({j.company})
-              </option>
-            ))}
-          </select>
-        </div>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end pt-2 border-t border-slate-100">
+          <div className="md:col-span-4">
+            <label className="block text-xs font-medium text-slate-700 mb-1">Uploaded Resume</label>
+            <select
+              value={resumeId}
+              onChange={(e) => setResumeId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              {resumes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.filename}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="md:col-span-2">
-          <label className="block text-xs font-medium text-slate-700 mb-1">Interview Focus</label>
-          <select
-            value={focusMode}
-            onChange={(e) => setFocusMode(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            <option value="mixed">Mixed (Tech + STAR)</option>
-            <option value="technical">Technical Deep-Dive</option>
-            <option value="behavioral">Behavioral / Projects</option>
-          </select>
-        </div>
+          <div className="md:col-span-4">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Target / Uploaded Job Description
+            </label>
+            <select
+              value={jobId}
+              onChange={(e) => setJobId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              {jobs.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.title} ({j.company})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="md:col-span-2">
-          <button
-            type="submit"
-            disabled={starting}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
-          >
-            <Play className="w-4 h-4" />
-            <span>{starting ? 'Generating...' : 'Start Interview'}</span>
-          </button>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-slate-700 mb-1">Interview Focus</label>
+            <select
+              value={focusMode}
+              onChange={(e) => setFocusMode(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              <option value="mixed">Mixed (Tech + STAR)</option>
+              <option value="technical">Technical Deep-Dive</option>
+              <option value="behavioral">Behavioral / Projects</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <button
+              type="submit"
+              disabled={starting}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
+            >
+              <Play className="w-4 h-4" />
+              <span>{starting ? 'Generating...' : `Start ${formatDifficulty(difficulty)}`}</span>
+            </button>
+          </div>
         </div>
       </form>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {errorAction && (
+              <button
+                type="button"
+                disabled={starting || evaluating}
+                onClick={() => {
+                  if (errorAction === 'start') void triggerStartSession();
+                  else void triggerEvaluateAnswer();
+                }}
+                className="rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-800 hover:bg-red-100 whitespace-nowrap"
+              >
+                {starting || evaluating ? 'Retrying...' : 'Try Again'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setErrorAction(null);
+              }}
+              className="text-xs font-medium text-red-700 hover:underline whitespace-nowrap"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -226,7 +382,7 @@ export function MockInterviewView({
 
             {sessions.length === 0 ? (
               <div className="p-6 text-sm text-slate-500 text-center">
-                No mock interviews started yet. Select your resume &amp; job description above and click Start Interview.
+                No mock interviews started yet. Choose Easy, Medium, or Hard above and start a 5-question session.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -250,7 +406,7 @@ export function MockInterviewView({
                       >
                         <div className="text-sm font-medium text-slate-900 truncate">{sess.job_title}</div>
                         <div className="mt-1 text-xs text-slate-500 tabular-nums">
-                          {sess.answers.length}/{sess.questions.length} answered
+                          {formatDifficulty(sess.difficulty)} Level · {sess.answers.length}/{sess.questions.length} answered
                           {sess.overall_score !== null ? ` · Avg ${sess.overall_score}/10` : ''}
                         </div>
                       </button>
@@ -277,22 +433,56 @@ export function MockInterviewView({
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
                   <div className="text-xs font-medium text-slate-500">
-                    {activeSession.job_title} · Question {activeQuestionIdx + 1} of {activeSession.questions.length}
+                    {activeSession.job_title} · {formatDifficulty(activeSession.difficulty)} Level · Question{' '}
+                    {activeQuestionIdx + 1} of {activeSession.questions.length}
                   </div>
                   <h2 className="mt-0.5 font-display text-lg font-bold text-slate-900">
                     {activeQuestion.category}: {activeQuestion.topic}
                   </h2>
                 </div>
 
-                {activeSession.overall_score !== null && (
-                  <div className="text-left sm:text-right">
-                    <div className="text-xs text-slate-500">Session Average</div>
-                    <div className="font-mono text-xl font-bold tabular-nums text-blue-600">
-                      {activeSession.overall_score}/10
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  {activeSession.overall_score !== null && (
+                    <div className="text-left sm:text-right mr-2">
+                      <div className="text-xs text-slate-500">Session Average</div>
+                      <div className="font-mono text-xl font-bold tabular-nums text-blue-600">
+                        {activeSession.overall_score}/10
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    disabled={downloadingPdf}
+                    onClick={handleDownloadPdf}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{downloadingPdf ? 'Preparing PDF...' : 'Download Q&A Guide (PDF)'}</span>
+                  </button>
+                </div>
               </div>
+
+              {isSessionComplete && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-emerald-950">
+                      {formatDifficulty(activeSession.difficulty)} Level Completed (5/5 Questions Answered)
+                    </div>
+                    <p className="text-xs text-emerald-800 mt-0.5">
+                      Download the full PDF containing all 5 questions, your answers, scores, and the right way to answer each question.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={downloadingPdf}
+                    onClick={handleDownloadPdf}
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Questions &amp; Right Answers</span>
+                  </button>
+                </div>
+              )}
 
               {/* Question Selector Tabs */}
               <div className="flex flex-wrap gap-2">
@@ -340,17 +530,47 @@ export function MockInterviewView({
                   placeholder="Write your response clearly—include technical specifics, architecture choices, or STAR outcomes..."
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {(activeQuestion.idealAnswer || existingEvaluation?.sampleStrongAnswer) ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowIdealPreview((v) => !v)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{showIdealPreview ? 'Hide Right Way to Answer' : 'Preview Right Way to Answer'}</span>
+                      {showIdealPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
                   <button
                     type="submit"
                     disabled={evaluating}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap"
                   >
                     <Send className="w-4 h-4" />
-                    <span>{evaluating ? 'Evaluating Answer...' : existingEvaluation ? 'Re-evaluate Answer' : 'Submit & Evaluate Answer'}</span>
+                    <span>
+                      {evaluating
+                        ? 'Evaluating Answer...'
+                        : existingEvaluation
+                          ? 'Re-evaluate Answer'
+                          : 'Submit & Evaluate Answer'}
+                    </span>
                   </button>
                 </div>
               </form>
+
+              {showIdealPreview && !existingEvaluation && activeQuestion.idealAnswer && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Right Way to Answer</span>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed">{activeQuestion.idealAnswer}</p>
+                </div>
+              )}
 
               {/* Evaluation Feedback */}
               {existingEvaluation && (
@@ -387,10 +607,10 @@ export function MockInterviewView({
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                     <div className="text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Reference Strong Answer</span>
+                      <span>Right Way to Answer</span>
                     </div>
                     <p className="text-xs text-slate-700 leading-relaxed">
-                      {existingEvaluation.sampleStrongAnswer}
+                      {existingEvaluation.sampleStrongAnswer || activeQuestion.idealAnswer}
                     </p>
                   </div>
                 </div>
@@ -398,7 +618,7 @@ export function MockInterviewView({
             </div>
           ) : (
             <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-              Choose your uploaded resume and job description above, then click <strong>Start Interview</strong> to begin your tailored 5-question session.
+              Select <strong>Easy</strong>, <strong>Medium</strong>, or <strong>Hard</strong> above, choose your resume and job description, and click <strong>Start</strong> to begin your 5-question interview.
             </div>
           )}
         </div>

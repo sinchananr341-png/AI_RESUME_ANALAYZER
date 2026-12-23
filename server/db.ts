@@ -188,6 +188,7 @@ export function initDatabase(): void {
       job_id INTEGER NOT NULL,
       job_title TEXT NOT NULL,
       focus_mode TEXT NOT NULL DEFAULT 'mixed',
+      difficulty TEXT NOT NULL DEFAULT 'medium',
       questions_json TEXT NOT NULL,
       answers_json TEXT NOT NULL DEFAULT '[]',
       overall_score REAL,
@@ -198,6 +199,12 @@ export function initDatabase(): void {
       FOREIGN KEY (job_id) REFERENCES job_descriptions(id) ON DELETE CASCADE
     );
   `);
+
+  // Safe migration for existing databases created before difficulty levels
+  const mockCols = db.prepare(`PRAGMA table_info(mock_interviews)`).all() as Array<{ name: string }>;
+  if (!mockCols.some((c) => c.name === 'difficulty')) {
+    db.exec(`ALTER TABLE mock_interviews ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'medium'`);
+  }
 
   seedSystemJobRoles();
 }

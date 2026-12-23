@@ -17,6 +17,7 @@ import {
   ScoreBreakdownBarChart,
   JobCompatibilityBarChart,
 } from './Charts';
+import { JobDescriptionUploaderCard } from './JobDescriptionUploader';
 import type {
   DashboardResponse,
   JobDescription,
@@ -43,12 +44,19 @@ export function DashboardView({
   dashboard,
   onNavigate,
   onDownloadReport,
+  onUploadJobDescription,
+  onAfterUploadJob,
 }: {
   user: UserAccount;
   dashboard: DashboardResponse | null;
   onNavigate: (tab: string) => void;
   onDownloadReport: (resumeId: number, filename: string) => void;
+  onUploadJobDescription: (formData: FormData) => Promise<JobDescription | null>;
+  onAfterUploadJob: (job: JobDescription, targetTab?: string) => void;
 }) {
+  const [showJdPanel, setShowJdPanel] = useState(false);
+  const [recentUploadedJob, setRecentUploadedJob] = useState<JobDescription | null>(null);
+
   const latest = dashboard?.latestResume ?? null;
   const topMatches = dashboard?.topMatches ?? [];
   const history = dashboard?.analysisHistory ?? [];
@@ -74,6 +82,17 @@ export function DashboardView({
             <Upload className="w-4 h-4" />
             <span>Upload Resume</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowJdPanel((v) => !v);
+              setRecentUploadedJob(null);
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+          >
+            <Briefcase className="w-4 h-4" />
+            <span>{showJdPanel ? 'Close JD Upload' : 'Upload Job Description'}</span>
+          </button>
           {latest && (
             <button
               type="button"
@@ -86,6 +105,50 @@ export function DashboardView({
           )}
         </div>
       </div>
+
+      {showJdPanel && (
+        <JobDescriptionUploaderCard
+          title="Upload Job Description from Dashboard"
+          subtitle="Upload a .pdf or .txt job description or paste requirements to match your resume and unlock tailored Mock Interviews."
+          onUploadJobDescription={onUploadJobDescription}
+          onUploaded={(created) => {
+            setRecentUploadedJob(created);
+            setShowJdPanel(false);
+            onAfterUploadJob(created);
+          }}
+          onCancel={() => setShowJdPanel(false)}
+        />
+      )}
+
+      {recentUploadedJob && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <div className="text-sm font-semibold text-emerald-950">
+              Job Description Saved: {recentUploadedJob.title} ({recentUploadedJob.company})
+            </div>
+            <div className="text-xs text-emerald-800 mt-0.5">
+              Extracted {recentUploadedJob.required_technical_skills.length} technical skills and{' '}
+              {recentUploadedJob.required_soft_skills.length} soft skills.
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onAfterUploadJob(recentUploadedJob, 'matching')}
+              className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+            >
+              View Job Match
+            </button>
+            <button
+              type="button"
+              onClick={() => onAfterUploadJob(recentUploadedJob, 'interview')}
+              className="rounded-lg border border-emerald-700 bg-white px-3.5 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-50 whitespace-nowrap"
+            >
+              Start Mock Interview
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 4 KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -136,14 +199,24 @@ export function DashboardView({
           <p className="mt-1 text-sm text-slate-600 max-w-md mx-auto">
             Upload a PDF resume (up to 5 MB) to extract your skills, evaluate resume quality, match job roles, and generate a personalized learning roadmap.
           </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('upload')}
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Upload First Resume</span>
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('upload')}
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Upload First Resume</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowJdPanel(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+            >
+              <Briefcase className="w-4 h-4" />
+              <span>Upload Job Description</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -229,11 +302,14 @@ export function DashboardView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => onNavigate('matching')}
+                  onClick={() => {
+                    setShowJdPanel(true);
+                    setRecentUploadedJob(null);
+                  }}
                   className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors"
                 >
-                  <div className="text-sm font-medium text-slate-900">Upload JD &amp; Match</div>
-                  <div className="text-xs text-slate-500 mt-0.5">Compare custom job descriptions</div>
+                  <div className="text-sm font-medium text-slate-900">Upload Job Description</div>
+                  <div className="text-xs text-slate-500 mt-0.5">Add PDF, TXT, or pasted JD</div>
                 </button>
                 <button
                   type="button"
@@ -296,32 +372,46 @@ export function DashboardView({
   );
 }
 
-// 2. UPLOAD RESUME MODULE
+// 2. UPLOAD RESUME & JOB DESCRIPTION MODULE
 export function UploadResumeView({
+  currentUserId,
   resumes,
+  jobs,
   selectedResumeId,
   onSelectResume,
   onUploadFile,
   onDeleteResume,
   onReanalyze,
   onOpenAnalysis,
+  onUploadJobDescription,
+  onDeleteCustomJob,
+  onMatchCustomJob,
+  onStartMockInterview,
   uploading,
   uploadError,
 }: {
+  currentUserId: number;
   resumes: ResumeRecord[];
+  jobs: JobDescription[];
   selectedResumeId: number | null;
   onSelectResume: (id: number) => void;
   onUploadFile: (file: File) => Promise<void>;
   onDeleteResume: (id: number) => Promise<void>;
   onReanalyze: (id: number) => Promise<void>;
   onOpenAnalysis: (id: number) => void;
+  onUploadJobDescription: (formData: FormData) => Promise<JobDescription | null>;
+  onDeleteCustomJob: (jobId: number) => Promise<void>;
+  onMatchCustomJob: (resumeId: number, jobId: number) => void;
+  onStartMockInterview: (resumeId: number, jobId: number) => void;
   uploading: boolean;
   uploadError: string | null;
 }) {
   const [previewId, setPreviewId] = useState<number | null>(selectedResumeId);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [savedJdBanner, setSavedJdBanner] = useState<JobDescription | null>(null);
 
   const activePreview = resumes.find((r) => r.id === (previewId ?? selectedResumeId)) ?? resumes[0] ?? null;
+  const customJobs = jobs.filter((j) => j.is_system_role === 0 && j.created_by_user_id === currentUserId);
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     setLocalError(null);
@@ -348,9 +438,9 @@ export function UploadResumeView({
   return (
     <div className="space-y-8">
       <div className="pb-5 border-b border-slate-200">
-        <h1 className="font-display text-2xl font-bold text-slate-900">Upload Resume</h1>
+        <h1 className="font-display text-2xl font-bold text-slate-900">Upload Resume &amp; Job Description</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Upload a PDF resume (max 5 MB). CareerAI extracts readable text and parses fields strictly without fabricating missing information.
+          Upload your PDF resume (max 5 MB) and your target Job Description here. CareerAI extracts readable text and parses skills without fabricating missing information.
         </p>
       </div>
 
@@ -505,6 +595,101 @@ export function UploadResumeView({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Upload Job Description Section inside Upload Resume */}
+      <div className="pt-2 space-y-6">
+        <JobDescriptionUploaderCard
+          title="Upload Job Description"
+          subtitle="Upload a .pdf or .txt job description (or paste JD text) right here alongside your resume, then match or launch an AI Mock Interview."
+          onUploadJobDescription={onUploadJobDescription}
+          onUploaded={(created) => setSavedJdBanner(created)}
+        />
+
+        {savedJdBanner && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-emerald-950">
+                Job Description Added: {savedJdBanner.title} ({savedJdBanner.company})
+              </div>
+              <div className="text-xs text-emerald-800 mt-0.5">
+                {savedJdBanner.required_technical_skills.length > 0
+                  ? `Extracted skills: ${savedJdBanner.required_technical_skills.join(', ')}`
+                  : 'Ready for TF-IDF compatibility matching & Mock Interview.'}
+              </div>
+            </div>
+            {activePreview && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onMatchCustomJob(activePreview.id, savedJdBanner.id)}
+                  className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                >
+                  Match Against Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStartMockInterview(activePreview.id, savedJdBanner.id)}
+                  className="rounded-lg border border-emerald-700 bg-white px-3.5 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-50 whitespace-nowrap"
+                >
+                  Start Mock Interview
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {customJobs.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200">
+              <h3 className="font-display text-sm font-semibold text-slate-900">
+                Your Uploaded Job Descriptions ({customJobs.length})
+              </h3>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {customJobs.map((job) => (
+                <div key={job.id} className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-900 truncate">
+                      {job.title} <span className="text-slate-400 font-normal">· {job.company}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500 truncate">
+                      Skills: {job.required_technical_skills.length > 0 ? job.required_technical_skills.join(', ') : 'General role keywords'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activePreview && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onMatchCustomJob(activePreview.id, job.id)}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          Match
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onStartMockInterview(activePreview.id, job.id)}
+                          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                        >
+                          Mock Interview
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      title="Delete custom job description"
+                      onClick={() => onDeleteCustomJob(job.id)}
+                      className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

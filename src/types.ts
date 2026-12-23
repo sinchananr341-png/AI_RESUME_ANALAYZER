@@ -145,6 +145,13 @@ export interface ModelEvaluationMetrics {
   trainedAt: string;
 }
 
+export interface LearningResourceLink {
+  title: string;
+  platform: string;
+  url: string;
+  kind: 'read' | 'video';
+}
+
 export interface RoadmapMilestone {
   id: string;
   skill: string;
@@ -152,6 +159,8 @@ export interface RoadmapMilestone {
   resourceTitle: string;
   resourceType: string;
   estimatedHours: number;
+  readingLinks?: LearningResourceLink[];
+  videoLinks?: LearningResourceLink[];
 }
 
 export interface RoadmapStage {
@@ -226,12 +235,15 @@ export interface ShortlistedCandidateRow {
   company: string;
 }
 
+export type MockInterviewDifficulty = 'easy' | 'medium' | 'hard';
+
 export interface MockInterviewQuestion {
   index: number;
   category: 'Technical' | 'Project' | 'Skill Gap' | 'Behavioral';
   topic: string;
   question: string;
   interviewerGoal: string;
+  idealAnswer?: string;
 }
 
 export interface MockInterviewAnswerEvaluation {
@@ -250,6 +262,7 @@ export interface MockInterviewSession {
   job_id: number;
   job_title: string;
   focus_mode: string;
+  difficulty: MockInterviewDifficulty;
   questions: MockInterviewQuestion[];
   answers: MockInterviewAnswerEvaluation[];
   overall_score: number | null;

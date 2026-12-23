@@ -16,7 +16,7 @@ import {
   CheckSquare,
   MessageSquare,
 } from 'lucide-react';
-import { apiRequest, downloadPdfReport } from './api';
+import { apiRequest, downloadMockInterviewPdf, downloadPdfReport } from './api';
 import { AuthView } from './components/AuthView';
 import {
   DashboardView,
@@ -39,6 +39,7 @@ import type {
   JobDescription,
   JobMatchComparison,
   LearningRoadmapRecord,
+  MockInterviewDifficulty,
   MockInterviewSession,
   ModelEvaluationMetrics,
   RecruiterProfile,
@@ -356,15 +357,25 @@ export default function App() {
   async function handleStartMockSession(
     resumeId: number,
     jobId: number,
-    focusMode: string
+    focusMode: string,
+    difficulty: MockInterviewDifficulty
   ): Promise<MockInterviewSession | null> {
     if (!token) return null;
     const res = await apiRequest<{ session: MockInterviewSession }>('/api/mock-interview/start', token, {
       method: 'POST',
-      body: JSON.stringify({ resumeId, jobId, focusMode }),
+      body: JSON.stringify({ resumeId, jobId, focusMode, difficulty }),
     });
     setMockSessions((prev) => [res.session, ...prev]);
     return res.session;
+  }
+
+  async function handleDownloadMockQaPdf(sessionId: number, jobTitle: string, difficulty: string) {
+    if (!token) return;
+    try {
+      await downloadMockInterviewPdf(sessionId, jobTitle, difficulty, token);
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Unable to download Q&A PDF.');
+    }
   }
 
   async function handleSubmitMockAnswer(
@@ -670,11 +681,23 @@ export default function App() {
                   dashboard={dashboard}
                   onNavigate={setActiveTab}
                   onDownloadReport={handleDownloadReport}
+                  onUploadJobDescription={handleUploadJobDescription}
+                  onAfterUploadJob={(job, targetTab) => {
+                    setSelectedJobId(job.id);
+                    if (token && selectedResume) {
+                      runJobMatch(token, selectedResume.id, job.id);
+                    }
+                    if (targetTab) {
+                      setActiveTab(targetTab);
+                    }
+                  }}
                 />
               )}
               {activeTab === 'upload' && (
                 <UploadResumeView
+                  currentUserId={user.id}
                   resumes={resumes}
+                  jobs={jobs}
                   selectedResumeId={selectedResumeId}
                   onSelectResume={(id) => {
                     setSelectedResumeId(id);
@@ -686,6 +709,19 @@ export default function App() {
                   onOpenAnalysis={(id) => {
                     setSelectedResumeId(id);
                     setActiveTab('analysis');
+                  }}
+                  onUploadJobDescription={handleUploadJobDescription}
+                  onDeleteCustomJob={handleDeleteCustomJob}
+                  onMatchCustomJob={(resumeId, jobId) => {
+                    setSelectedResumeId(resumeId);
+                    setSelectedJobId(jobId);
+                    if (token) runJobMatch(token, resumeId, jobId);
+                    setActiveTab('matching');
+                  }}
+                  onStartMockInterview={(resumeId, jobId) => {
+                    setSelectedResumeId(resumeId);
+                    setSelectedJobId(jobId);
+                    setActiveTab('interview');
                   }}
                   uploading={uploading}
                   uploadError={uploadError}
@@ -737,6 +773,7 @@ export default function App() {
                   onStartSession={handleStartMockSession}
                   onSubmitAnswer={handleSubmitMockAnswer}
                   onDeleteSession={handleDeleteMockSession}
+                  onDownloadQaPdf={handleDownloadMockQaPdf}
                   onNavigate={setActiveTab}
                 />
               )}

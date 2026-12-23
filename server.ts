@@ -23,6 +23,7 @@ import {
 } from './server/resumeParser.ts';
 import {
   compareResumeWithJobs,
+  enrichRoadmapStages,
   generateLearningRoadmap,
   type JobRoleRecord,
   type RoadmapStage,
@@ -31,12 +32,13 @@ import {
   predictCareerForResume,
   trainAndSaveModels,
 } from './server/mlEngine.ts';
-import { buildPdfReportBuffer } from './server/pdfReport.ts';
+import { buildMockInterviewPdfBuffer, buildPdfReportBuffer } from './server/pdfReport.ts';
 import { ensureDemoData } from './server/seedDemo.ts';
 import {
   extractSkillsFromJobDescriptionText,
   generateMockInterviewQuestions,
   evaluateMockInterviewAnswer,
+  type MockInterviewDifficulty,
   type MockInterviewQuestion,
   type MockInterviewAnswerEvaluation,
 } from './server/mockInterview.ts';
@@ -854,7 +856,7 @@ async function startServer() {
         id: r.id,
         resume_id: r.resume_id,
         target_role: r.target_role,
-        stages: JSON.parse(r.stages_json) as RoadmapStage[],
+        stages: enrichRoadmapStages(JSON.parse(r.stages_json) as RoadmapStage[]),
         completed_milestones: JSON.parse(r.completed_milestones_json) as string[],
         created_at: r.created_at,
         updated_at: r.updated_at,
@@ -1062,7 +1064,7 @@ async function startServer() {
     }
   });
 
-  // --- AI MOCK INTERVIEW (Tailored to Uploaded Resume + Job Description) ---
+  // --- AI MOCK INTERVIEW (Tailored to Uploaded Resume + Job Description, Easy/Medium/Hard) ---
   app.get('/api/mock-interview', requireAuth, (req: AuthenticatedRequest, res) => {
     const rows = db
       .prepare('SELECT * FROM mock_interviews WHERE user_id = ? ORDER BY updated_at DESC, id DESC')
@@ -1072,6 +1074,7 @@ async function startServer() {
       job_id: number;
       job_title: string;
       focus_mode: string;
+      difficulty: string;
       questions_json: string;
       answers_json: string;
       overall_score: number | null;
@@ -1086,6 +1089,7 @@ async function startServer() {
         job_id: r.job_id,
         job_title: r.job_title,
         focus_mode: r.focus_mode,
+        difficulty: (r.difficulty === 'easy' || r.difficulty === 'hard' ? r.difficulty : 'medium') as MockInterviewDifficulty,
         questions: JSON.parse(r.questions_json) as MockInterviewQuestion[],
         answers: JSON.parse(r.answers_json) as MockInterviewAnswerEvaluation[],
         overall_score: r.overall_score,
@@ -1097,7 +1101,7 @@ async function startServer() {
 
   app.post('/api/mock-interview/start', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const { resumeId, jobId, focusMode } = req.body ?? {};
+      const { resumeId, jobId, focusMode, difficulty } = req.body ?? {};
       const parsedResumeId = Number(resumeId);
       const parsedJobId = Number(jobId);
 
@@ -1127,6 +1131,9 @@ async function startServer() {
       )[0];
 
       const validFocus = focusMode === 'technical' || focusMode === 'behavioral' ? focusMode : 'mixed';
+      const validDifficulty: MockInterviewDifficulty =
+        difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
+
       const questions = await generateMockInterviewQuestions({
         resumeFilename: resume.filename,
         candidateSkills: [...resume.technical_skills, ...resume.soft_skills],
@@ -1137,17 +1144,19 @@ async function startServer() {
         requiredSkills: [...job.required_technical_skills, ...job.required_soft_skills],
         missingSkills: match?.missingTechnicalSkills ?? [],
         focusMode: validFocus,
+        difficulty: validDifficulty,
       });
 
       const ins = db.prepare(`
-        INSERT INTO mock_interviews (user_id, resume_id, job_id, job_title, focus_mode, questions_json, answers_json)
-        VALUES (?, ?, ?, ?, ?, ?, '[]')
+        INSERT INTO mock_interviews (user_id, resume_id, job_id, job_title, focus_mode, difficulty, questions_json, answers_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, '[]')
       `).run(
         req.user!.id,
         resume.id,
         job.id,
         job.title,
         validFocus,
+        validDifficulty,
         JSON.stringify(questions)
       );
 
@@ -1158,6 +1167,7 @@ async function startServer() {
         job_id: number;
         job_title: string;
         focus_mode: string;
+        difficulty: string;
         questions_json: string;
         answers_json: string;
         overall_score: number | null;
@@ -1172,6 +1182,7 @@ async function startServer() {
           job_id: row.job_id,
           job_title: row.job_title,
           focus_mode: row.focus_mode,
+          difficulty: (row.difficulty === 'easy' || row.difficulty === 'hard' ? row.difficulty : 'medium') as MockInterviewDifficulty,
           questions: JSON.parse(row.questions_json) as MockInterviewQuestion[],
           answers: JSON.parse(row.answers_json) as MockInterviewAnswerEvaluation[],
           overall_score: row.overall_score,
@@ -1181,7 +1192,7 @@ async function startServer() {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to start mock interview.';
-      const status = msg.includes('GEMINI_API_KEY') ? 503 : 500;
+      const status = msg.includes('GEMINI_API_KEY') || msg.includes('503') || msg.includes('high demand') ? 503 : 500;
       res.status(status).json({ error: msg });
     }
   });
@@ -1210,6 +1221,7 @@ async function startServer() {
             job_id: number;
             job_title: string;
             focus_mode: string;
+            difficulty: string;
             questions_json: string;
             answers_json: string;
             overall_score: number | null;
@@ -1230,6 +1242,9 @@ async function startServer() {
         return;
       }
 
+      const validDifficulty: MockInterviewDifficulty =
+        row.difficulty === 'easy' || row.difficulty === 'hard' ? row.difficulty : 'medium';
+
       const resume = getFullResumeRecord(row.resume_id);
       const job = loadAllJobRoles(req.user!.id).find((j) => j.id === row.job_id);
 
@@ -1237,6 +1252,7 @@ async function startServer() {
         jobTitle: row.job_title,
         jobDescription: job?.description ?? row.job_title,
         candidateSkills: resume ? [...resume.technical_skills, ...resume.soft_skills] : [],
+        difficulty: validDifficulty,
         question: targetQuestion,
         answerText: answerText.trim(),
       });
@@ -1267,6 +1283,7 @@ async function startServer() {
           job_id: row.job_id,
           job_title: row.job_title,
           focus_mode: row.focus_mode,
+          difficulty: validDifficulty,
           questions,
           answers: updatedAnswers,
           overall_score: overallScore,
@@ -1276,8 +1293,66 @@ async function startServer() {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to evaluate answer.';
-      const status = msg.includes('GEMINI_API_KEY') ? 503 : 500;
+      const status = msg.includes('GEMINI_API_KEY') || msg.includes('503') || msg.includes('high demand') ? 503 : 500;
       res.status(status).json({ error: msg });
+    }
+  });
+
+  app.get('/api/mock-interview/:id/pdf', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const sessionId = Number(req.params.id);
+      if (!Number.isInteger(sessionId)) {
+        res.status(400).json({ error: 'Invalid mock interview session ID.' });
+        return;
+      }
+
+      const row = db
+        .prepare('SELECT * FROM mock_interviews WHERE id = ? AND user_id = ?')
+        .get(sessionId, req.user!.id) as
+        | {
+            id: number;
+            resume_id: number;
+            job_id: number;
+            job_title: string;
+            focus_mode: string;
+            difficulty: string;
+            questions_json: string;
+            answers_json: string;
+            overall_score: number | null;
+          }
+        | undefined;
+
+      if (!row) {
+        res.status(404).json({ error: 'Mock interview session not found.' });
+        return;
+      }
+
+      const resume = getFullResumeRecord(row.resume_id);
+      const questions = JSON.parse(row.questions_json) as MockInterviewQuestion[];
+      const answers = JSON.parse(row.answers_json) as MockInterviewAnswerEvaluation[];
+
+      const pdfBuffer = await buildMockInterviewPdfBuffer({
+        generatedAt: new Date().toISOString(),
+        jobTitle: row.job_title,
+        resumeFilename: resume?.filename ?? 'Uploaded Resume',
+        difficulty: row.difficulty || 'medium',
+        focusMode: row.focus_mode || 'mixed',
+        overallScore: row.overall_score,
+        questions,
+        answers,
+      });
+
+      const safeTitle = row.job_title.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40);
+      const safeDiff = (row.difficulty || 'medium').toLowerCase();
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="CareerAI_MockInterview_${safeTitle}_${safeDiff}.pdf"`
+      );
+      res.send(pdfBuffer);
+    } catch (err) {
+      console.error('Mock Interview PDF error:', err);
+      res.status(500).json({ error: 'Unable to generate mock interview PDF.' });
     }
   });
 

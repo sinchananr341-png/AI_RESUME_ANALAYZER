@@ -177,3 +177,122 @@ export function buildPdfReportBuffer(data: PdfReportPayload): Promise<Buffer> {
     doc.end();
   });
 }
+
+export interface MockInterviewPdfPayload {
+  generatedAt: string;
+  jobTitle: string;
+  resumeFilename: string;
+  difficulty: string;
+  focusMode: string;
+  overallScore: number | null;
+  questions: Array<{
+    index: number;
+    category: string;
+    topic: string;
+    question: string;
+    interviewerGoal: string;
+    idealAnswer?: string;
+  }>;
+  answers: Array<{
+    questionIndex: number;
+    answerText: string;
+    score: number;
+    strengths: string[];
+    improvements: string[];
+    sampleStrongAnswer: string;
+  }>;
+}
+
+export function buildMockInterviewPdfBuffer(data: MockInterviewPdfPayload): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ margin: 48, size: 'A4' });
+    const chunks: Buffer[] = [];
+
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const navy = '#0F172A';
+    const slate = '#475569';
+    const indigo = '#2563EB';
+    const emerald = '#047857';
+    const border = '#CBD5E1';
+
+    // Header
+    doc.rect(0, 0, doc.page.width, 84).fill(navy);
+    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(18).text('CareerAI — Mock Interview Answer Guide', 48, 24);
+    doc.font('Helvetica').fontSize(10).fillColor('#CBD5E1').text('Tailored Interview Questions & Right Way to Answer', 48, 48);
+    doc.fontSize(9).text(`Exported: ${new Date(data.generatedAt).toLocaleString()}`, 340, 32, { align: 'right', width: 205 });
+
+    doc.y = 104;
+    doc.fillColor(navy);
+
+    // Overview block
+    const diffLabel = data.difficulty ? data.difficulty.charAt(0).toUpperCase() + data.difficulty.slice(1) : 'Medium';
+    const focusLabel = data.focusMode ? data.focusMode.charAt(0).toUpperCase() + data.focusMode.slice(1) : 'Mixed';
+
+    doc.font('Helvetica-Bold').fontSize(12).text(`Target Role: ${data.jobTitle}`);
+    doc.moveDown(0.25);
+    doc.font('Helvetica').fontSize(10).fillColor('#1E293B').text(
+      `Difficulty Level: ${diffLabel}   |   Focus Mode: ${focusLabel}   |   Resume: ${data.resumeFilename}`
+    );
+    doc.text(
+      `Questions Answered: ${data.answers.length} / ${data.questions.length}   |   Average Score: ${
+        data.overallScore !== null ? `${data.overallScore} / 10` : 'Not scored yet'
+      }`
+    );
+    doc.moveTo(48, doc.y + 6).lineTo(547, doc.y + 6).strokeColor(border).lineWidth(0.75).stroke();
+    doc.moveDown(0.9);
+
+    data.questions.forEach((q, idx) => {
+      if (doc.y > 650) doc.addPage();
+      const evalEntry = data.answers.find((a) => a.questionIndex === q.index);
+
+      doc.font('Helvetica-Bold').fontSize(11.5).fillColor(navy).text(
+        `Question ${idx + 1} (${q.category} · ${q.topic})`
+      );
+      doc.moveDown(0.2);
+      doc.font('Helvetica').fontSize(10.5).fillColor('#0F172A').text(q.question);
+      doc.moveDown(0.2);
+      doc.font('Helvetica').fontSize(9).fillColor(slate).text(`Interviewer Goal: ${q.interviewerGoal}`);
+      doc.moveDown(0.35);
+
+      if (evalEntry) {
+        doc.font('Helvetica-Bold').fontSize(9.5).fillColor(indigo).text(
+          `Your Answer (Score: ${evalEntry.score}/10):`
+        );
+        doc.font('Helvetica').fontSize(9.5).fillColor('#1E293B').text(evalEntry.answerText, { indent: 8 });
+        if (evalEntry.strengths.length > 0) {
+          doc.moveDown(0.2);
+          doc.font('Helvetica-Bold').fontSize(9).fillColor(emerald).text('Strengths:', { indent: 8 });
+          doc.font('Helvetica').fontSize(9).fillColor('#1E293B');
+          evalEntry.strengths.forEach((s) => doc.text(`• ${s}`, { indent: 16 }));
+        }
+        if (evalEntry.improvements.length > 0) {
+          doc.moveDown(0.2);
+          doc.font('Helvetica-Bold').fontSize(9).fillColor('#B45309').text('Improvements:', { indent: 8 });
+          doc.font('Helvetica').fontSize(9).fillColor('#1E293B');
+          evalEntry.improvements.forEach((imp) => doc.text(`• ${imp}`, { indent: 16 }));
+        }
+        doc.moveDown(0.25);
+      } else {
+        doc.font('Helvetica-Oblique').fontSize(9).fillColor(slate).text('Your Answer: Not answered yet.');
+        doc.moveDown(0.25);
+      }
+
+      const rightAnswer =
+        (evalEntry?.sampleStrongAnswer && evalEntry.sampleStrongAnswer.trim()) ||
+        (q.idealAnswer && q.idealAnswer.trim()) ||
+        `Structure your answer using specific technical examples and measurable outcomes aligned with: ${q.interviewerGoal}`;
+
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor(emerald).text('Right Way to Answer:');
+      doc.font('Helvetica').fontSize(9.5).fillColor('#0F172A').text(rightAnswer, { indent: 8 });
+
+      doc.moveDown(0.5);
+      doc.moveTo(48, doc.y).lineTo(547, doc.y).strokeColor('#E2E8F0').lineWidth(0.5).stroke();
+      doc.moveDown(0.6);
+    });
+
+    doc.end();
+  });
+}
