@@ -33,6 +33,7 @@ import {
   trainAndSaveModels,
 } from './server/mlEngine.ts';
 import { buildMockInterviewPdfBuffer, buildPdfReportBuffer } from './server/pdfReport.ts';
+import { buildProjectDocsPdfBuffer } from './server/projectDocsPdf.ts';
 import { ensureDemoData } from './server/seedDemo.ts';
 import {
   extractSkillsFromJobDescriptionText,
@@ -1061,6 +1062,22 @@ async function startServer() {
     } catch (err) {
       console.error('PDF Report error:', err);
       res.status(500).json({ error: 'Unable to generate PDF report.' });
+    }
+  });
+
+  // --- COMPLETE PROJECT DOCUMENTATION PDF ---
+  app.get('/api/project-docs/pdf', async (_req, res) => {
+    try {
+      const pdfBuffer = await buildProjectDocsPdfBuffer();
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="CareerAI_Complete_Project_Documentation.pdf"'
+      );
+      res.send(pdfBuffer);
+    } catch (err) {
+      console.error('Project Documentation PDF error:', err);
+      res.status(500).json({ error: 'Unable to generate project documentation PDF.' });
     }
   });
 

@@ -16,7 +16,11 @@ import {
   CheckSquare,
   MessageSquare,
 } from 'lucide-react';
-import { apiRequest, downloadMockInterviewPdf, downloadPdfReport } from './api';
+import {
+  apiRequest,
+  downloadMockInterviewPdf,
+  downloadPdfReport,
+} from './api';
 import { AuthView } from './components/AuthView';
 import {
   DashboardView,
